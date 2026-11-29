@@ -9,7 +9,10 @@ vi.mock("@/hooks/useMainStore", () => ({
     useMainStore: (selector: any) => selector({ profile: profileStore, setProfile }),
 }))
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
-vi.mock("sonner", () => ({ toast: () => {} }))
+const toastError = vi.fn()
+vi.mock("sonner", () => ({
+    toast: Object.assign(() => {}, { error: (msg: string) => toastError(msg) }),
+}))
 const navigate = vi.fn()
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
 vi.mock("@/api/user", () => ({
@@ -54,6 +57,7 @@ async function renderAndLogout() {
     await act(async () => {
         await captured.auth!.logout()
     })
+    return captured
 }
 
 // Deleting cookies in the browser ends nothing on the server. The session has
@@ -80,22 +84,78 @@ test("logout revokes the session on the server before clearing the cookies", asy
     expect(navigate).toHaveBeenCalledWith("/dashboard/login", { replace: true })
 })
 
-// Dashboards released before the logout endpoint existed answer 404 (or the
-// request fails outright). Logging out must still work exactly as it used to.
+// Dashboards released before the logout endpoint existed answer 404, and a
+// session that is already invalid answers 401. In both cases there is nothing
+// left to revoke, so logging out must still work exactly as it used to.
 test.each([
-    ["the endpoint does not exist", async () => new Response("not found", { status: 404 })],
+    ["the endpoint does not exist (404)", 404],
+    ["the session is already invalid (401)", 401],
+    ["the server answers 204", 204],
+])("logout still clears the local session when %s", async (_name, status) => {
+    globalThis.fetch = vi.fn(
+        async () => new Response(status === 204 ? null : "x", { status }),
+    ) as unknown as typeof fetch
+
+    await renderAndLogout()
+
+    expect(document.cookie).not.toContain("nz-jwt")
+    expect(profileStore).toBeUndefined()
+    expect(navigate).toHaveBeenCalledWith("/dashboard/login", { replace: true })
+    expect(toastError).not.toHaveBeenCalled()
+})
+
+// With an HttpOnly nz-jwt the browser cannot delete the session cookie, so a
+// failed revocation must not pretend the user is logged out: the session would
+// survive and come back on the next reload. Stay on the page, keep every bit of
+// login state, and ask the user to retry.
+test.each([
+    ["the server fails (500)", async () => new Response("boom", { status: 500 })],
+    ["the gateway fails (502)", async () => new Response("bad gateway", { status: 502 })],
+    ["the server refuses (403)", async () => new Response("forbidden", { status: 403 })],
     [
         "the request fails",
         async () => {
             throw new TypeError("network down")
         },
     ],
-])("logout still clears the local session when %s", async (_name, respond) => {
+    [
+        "the request times out",
+        async () => {
+            throw new DOMException("The operation timed out.", "TimeoutError")
+        },
+    ],
+])("logout keeps the session and asks to retry when %s", async (_name, respond) => {
     globalThis.fetch = vi.fn(respond) as unknown as typeof fetch
 
-    await renderAndLogout()
+    const captured = await renderAndLogout()
 
-    expect(document.cookie).not.toContain("nz-jwt")
+    expect(toastError).toHaveBeenCalledWith("LogoutFailed")
+    expect(document.cookie).toContain("nz-jwt=session-token")
+    expect(document.cookie).toContain("nz-csrf=csrf-token")
+    expect(profileStore).toEqual({ id: 42, role: 0 })
+    expect(setProfile).not.toHaveBeenCalledWith(undefined)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(captured.auth!.loggingOut).toBe(false)
+})
+
+// After a failed attempt the user retries; once the server confirms, logout
+// completes normally.
+test("logout can be retried after a failure", async () => {
+    const fetchMock = vi
+        .fn()
+        .mockImplementationOnce(async () => new Response("boom", { status: 503 }))
+        .mockImplementation(
+            async () => new Response(JSON.stringify({ success: true }), { status: 200 }),
+        )
+    globalThis.fetch = fetchMock as unknown as typeof fetch
+
+    const captured = await renderAndLogout()
+    expect(navigate).not.toHaveBeenCalled()
+
+    await act(async () => {
+        await captured.auth!.logout()
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(profileStore).toBeUndefined()
     expect(navigate).toHaveBeenCalledWith("/dashboard/login", { replace: true })
 })
@@ -132,6 +192,7 @@ test("clicking logout again while it is in progress does not repeat the request"
         secondClick = Promise.resolve(captured.auth!.logout())
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(captured.auth!.loggingOut).toBe(true)
 
     await act(async () => {
         answerLogout(new Response(JSON.stringify({ success: true }), { status: 200 }))
@@ -140,4 +201,5 @@ test("clicking logout again while it is in progress does not repeat the request"
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(navigate).toHaveBeenCalledTimes(1)
     expect(profileStore).toBeUndefined()
+    expect(captured.auth!.loggingOut).toBe(false)
 })

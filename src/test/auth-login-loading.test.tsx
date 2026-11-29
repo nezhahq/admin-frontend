@@ -142,9 +142,18 @@ test("logout() clears loading even while the initial profile probe is still pend
 
     expect(captured.auth!.loading).toBe(true)
 
-    await act(async () => {
-        captured.auth!.logout()
-    })
+    // Logout only finishes locally once the server confirms the session is gone.
+    const realFetch = globalThis.fetch
+    globalThis.fetch = vi.fn(
+        async () => new Response(JSON.stringify({ success: true }), { status: 200 }),
+    ) as unknown as typeof fetch
+    try {
+        await act(async () => {
+            await captured.auth!.logout()
+        })
+    } finally {
+        globalThis.fetch = realFetch
+    }
 
     expect(captured.auth!.loading).toBe(false)
 })

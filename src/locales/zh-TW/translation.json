@@ -35,6 +35,8 @@
     "Settings": "系統設定",
     "BackToHome": "返回前台",
     "Logout": "登出",
+    "LoggingOut": "正在登出…",
+    "LogoutFailed": "登出失敗，請重試",
     "NavigateTo": "導航至",
     "SelectAPageToNavigateTo": "選擇一個頁面跳轉",
     "Close": "關閉",

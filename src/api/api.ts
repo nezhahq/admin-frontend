@@ -134,21 +134,27 @@ function triggerAutoRefresh() {
 }
 
 // 通知后端吊销当前登录会话。只在浏览器端删 cookie 结束不了会话：事先被复制出去的
-// token 在过期前一直有效。
+// token 在过期前一直有效；nz-jwt 是 HttpOnly 时前端更是根本删不掉它。
 //
 // 调用方必须等它返回后再清 cookie——请求靠 nz-jwt 认证，还需要 nz-csrf。
-// 任何失败都只是静默返回：没有 /logout 接口的旧版面板会回 404，这种情况下
-// 登出仍要像以前一样完成本地清理；超时是为了后端无响应时不把用户卡在登出上。
-export async function revokeServerSession(timeoutMs = 3000): Promise<void> {
+// 返回值表示会话是否已经结束，只看 HTTP 状态码：
+//   - 2xx：吊销成功；
+//   - 401：会话本来就无效，没有可吊销的东西；
+//   - 404：没有 /logout 接口的旧版面板，登出照旧只做本地清理。
+// 超时、网络错误、5xx 和其他状态都返回 false：会话可能仍然有效，调用方不能
+// 假装已经登出。
+export async function revokeServerSession(timeoutMs = 10_000): Promise<boolean> {
     const path = "/api/v1/logout"
     try {
-        await fetch(path, {
+        const response = await fetch(path, {
             method: FetcherMethod.POST,
             headers: csrfHeaders(FetcherMethod.POST, path),
             signal: AbortSignal.timeout(timeoutMs),
         })
+        return response.ok || response.status === 401 || response.status === 404
     } catch {
-        // 网络失败或超时：继续本地登出
+        // Network failure or timeout: the session may still be alive.
+        return false
     }
 }
 

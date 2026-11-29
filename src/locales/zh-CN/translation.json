@@ -37,6 +37,8 @@
     "Settings": "系统设置",
     "BackToHome": "返回前台",
     "Logout": "登出",
+    "LoggingOut": "正在登出…",
+    "LogoutFailed": "登出失败，请重试",
     "NavigateTo": "导航至",
     "SelectAPageToNavigateTo": "选择一个页面跳转",
     "Close": "关闭",
