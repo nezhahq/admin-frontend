@@ -142,7 +142,8 @@ function triggerAutoRefresh() {
 //   - 401：会话本来就无效，没有可吊销的东西；
 //   - 404：没有 /logout 接口的旧版面板，登出照旧只做本地清理。
 // 超时、网络错误、5xx 和其他状态都返回 false：会话可能仍然有效，调用方不能
-// 假装已经登出。
+// 假装已经登出。重定向同样算失败：不跟随重定向（redirect: "manual"），否则
+// 目标页面（例如反代的登录页）的 200 会被误当成吊销成功。
 export async function revokeServerSession(timeoutMs = 10_000): Promise<boolean> {
     const path = "/api/v1/logout"
     try {
@@ -150,7 +151,11 @@ export async function revokeServerSession(timeoutMs = 10_000): Promise<boolean> 
             method: FetcherMethod.POST,
             headers: csrfHeaders(FetcherMethod.POST, path),
             signal: AbortSignal.timeout(timeoutMs),
+            redirect: "manual",
         })
+        // A redirect yields an opaqueredirect response (status 0); `redirected`
+        // guards environments that follow redirects regardless.
+        if (response.type === "opaqueredirect" || response.redirected) return false
         return response.ok || response.status === 401 || response.status === 404
     } catch {
         // Network failure or timeout: the session may still be alive.

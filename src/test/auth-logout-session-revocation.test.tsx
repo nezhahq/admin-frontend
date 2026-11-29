@@ -77,6 +77,8 @@ test("logout revokes the session on the server before clearing the cookies", asy
     expect(logoutRequests[0].init?.method).toBe("POST")
     const sentHeaders = (logoutRequests[0].init?.headers ?? {}) as Record<string, string>
     expect(sentHeaders["X-CSRF-Token"]).toBe("csrf-token")
+    // Redirects must not be followed: the target page's 200 is not a revocation.
+    expect(logoutRequests[0].init?.redirect).toBe("manual")
     expect(logoutRequests[0].cookiesAtRequest).toContain("nz-jwt=session-token")
 
     expect(document.cookie).not.toContain("nz-jwt")
@@ -117,6 +119,30 @@ test.each([
         async () => {
             throw new TypeError("network down")
         },
+    ],
+    // With redirect: "manual" the browser hands back an opaque redirect
+    // (type "opaqueredirect", status 0) instead of following it.
+    [
+        "the server redirects (opaque redirect)",
+        async () =>
+            ({
+                type: "opaqueredirect",
+                status: 0,
+                ok: false,
+                redirected: false,
+            }) as Response,
+    ],
+    // A redirect that was followed anyway must not count as revocation, even
+    // when the page it lands on answers 200.
+    [
+        "the request was redirected to a page that answers 200",
+        async () =>
+            ({
+                type: "basic",
+                status: 200,
+                ok: true,
+                redirected: true,
+            }) as Response,
     ],
     [
         "the request times out",
