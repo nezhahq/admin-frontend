@@ -137,13 +137,14 @@ function triggerAutoRefresh() {
 // token 在过期前一直有效；nz-jwt 是 HttpOnly 时前端更是根本删不掉它。
 //
 // 调用方必须等它返回后再清 cookie——请求靠 nz-jwt 认证，还需要 nz-csrf。
-// 返回值表示会话是否已经结束，只看 HTTP 状态码：
-//   - 2xx：吊销成功；
-//   - 401：会话本来就无效，没有可吊销的东西；
+// 返回值表示会话是否已经结束。面板对所有 API 都回 HTTP 200，结果写在响应体里，
+// 所以不能只看状态码（吊销时数据库出错也是 200 + success: false，会话仍然有效）：
+//   - 200 且 success: true：吊销成功；
+//   - 200 且错误为 ApiErrorUnauthorized：会话本来就无效，没有可吊销的东西；
 //   - 404：没有 /logout 接口的旧版面板，登出照旧只做本地清理。
-// 超时、网络错误、5xx 和其他状态都返回 false：会话可能仍然有效，调用方不能
-// 假装已经登出。重定向同样算失败：不跟随重定向（redirect: "manual"），否则
-// 目标页面（例如反代的登录页）的 200 会被误当成吊销成功。
+// 其他响应（包括非 JSON 的 200、反代返回的 401）、超时和网络错误都返回 false：
+// 会话可能仍然有效，调用方不能假装已经登出。重定向同样算失败：不跟随重定向
+// （redirect: "manual"），否则目标页面（例如反代的登录页）的 200 会被误当成吊销成功。
 export async function revokeServerSession(timeoutMs = 10_000): Promise<boolean> {
     const path = "/api/v1/logout"
     try {
@@ -156,9 +157,17 @@ export async function revokeServerSession(timeoutMs = 10_000): Promise<boolean> 
         // A redirect yields an opaqueredirect response (status 0); `redirected`
         // guards environments that follow redirects regardless.
         if (response.type === "opaqueredirect" || response.redirected) return false
-        return response.ok || response.status === 401 || response.status === 404
+        if (response.status === 404) return true
+        if (response.status !== 200) return false
+        const body: { success?: boolean; error?: string } = await response.json()
+        return (
+            body.success === true ||
+            body.error === "ApiErrorUnauthorized" ||
+            body.error === "Unauthorized"
+        )
     } catch {
-        // Network failure or timeout: the session may still be alive.
+        // Network failure, timeout or a body that is not JSON: the session may
+        // still be alive.
         return false
     }
 }

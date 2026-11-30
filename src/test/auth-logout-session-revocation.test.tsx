@@ -86,17 +86,21 @@ test("logout revokes the session on the server before clearing the cookies", asy
     expect(navigate).toHaveBeenCalledWith("/dashboard/login", { replace: true })
 })
 
-// Dashboards released before the logout endpoint existed answer 404, and a
-// session that is already invalid answers 401. In both cases there is nothing
-// left to revoke, so logging out must still work exactly as it used to.
+// The dashboard answers every API call with HTTP 200 and reports the outcome
+// in the body: { success: true } once revoked, and ApiErrorUnauthorized when
+// the session is already invalid. Dashboards released before the logout
+// endpoint existed answer 404. In all of these there is nothing left to
+// revoke, so logging out must still work exactly as it used to.
 test.each([
-    ["the endpoint does not exist (404)", 404],
-    ["the session is already invalid (401)", 401],
-    ["the server answers 204", 204],
-])("logout still clears the local session when %s", async (_name, status) => {
-    globalThis.fetch = vi.fn(
-        async () => new Response(status === 204 ? null : "x", { status }),
-    ) as unknown as typeof fetch
+    ["the server revokes the session", 200, JSON.stringify({ success: true })],
+    [
+        "the session is already invalid",
+        200,
+        JSON.stringify({ success: false, error: "ApiErrorUnauthorized" }),
+    ],
+    ["the endpoint does not exist (404)", 404, "404 page not found"],
+])("logout still clears the local session when %s", async (_name, status, body) => {
+    globalThis.fetch = vi.fn(async () => new Response(body, { status })) as unknown as typeof fetch
 
     await renderAndLogout()
 
@@ -111,6 +115,22 @@ test.each([
 // survive and come back on the next reload. Stay on the page, keep every bit of
 // login state, and ask the user to retry.
 test.each([
+    // The dashboard reports a failed revocation (for example a database error)
+    // as HTTP 200 with success: false; the session is still alive.
+    [
+        "the server reports a failed revocation",
+        async () =>
+            new Response(JSON.stringify({ success: false, error: "database is locked" }), {
+                status: 200,
+            }),
+    ],
+    // A proxy or captive page answering 200 with HTML revoked nothing.
+    [
+        "a 200 response is not the dashboard's JSON",
+        async () => new Response("<html>login</html>", { status: 200 }),
+    ],
+    // A proxy's basic-auth 401 says nothing about the dashboard session.
+    ["a proxy answers 401", async () => new Response("unauthorized", { status: 401 })],
     ["the server fails (500)", async () => new Response("boom", { status: 500 })],
     ["the gateway fails (502)", async () => new Response("bad gateway", { status: 502 })],
     ["the server refuses (403)", async () => new Response("forbidden", { status: 403 })],
