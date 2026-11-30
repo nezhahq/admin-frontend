@@ -37,6 +37,8 @@
     "Settings": "System settings",
     "BackToHome": "Back to Home",
     "Logout": "Log out",
+    "LoggingOut": "Logging out…",
+    "LogoutFailed": "Log out failed. Please try again.",
     "NavigateTo": "Navigate to",
     "SelectAPageToNavigateTo": "Choose a page to jump to",
     "Close": "Close",
