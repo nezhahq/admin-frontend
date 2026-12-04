@@ -184,6 +184,10 @@ test("raw auth codes and gateway failures map to friendly error kinds", () => {
     expect(databaseErrorKind(new Error("ApiErrorUnauthorized"))).toBe("unauthorized")
     expect(databaseErrorKind(new FetcherError("Unauthorized", 401))).toBe("unauthorized")
     expect(databaseErrorKind(new Error("ApiErrorForbidden: scope"))).toBe("forbidden")
+    // by status, whatever the text: no status text over HTTP/2, a proxy's HTML page
+    expect(databaseErrorKind(new FetcherError("HTTP 401", 401))).toBe("unauthorized")
+    expect(databaseErrorKind(new FetcherError("Forbidden", 403))).toBe("forbidden")
+    expect(databaseErrorKind(new FetcherError("HTTP 403", 403))).toBe("forbidden")
     expect(databaseErrorKind(new FetcherError("HTTP 502", 502))).toBe("unavailable")
     expect(databaseErrorKind(new FetcherError("HTTP 504", 504))).toBe("unavailable")
     expect(databaseErrorKind(new TypeError("Failed to fetch"))).toBe("unavailable")

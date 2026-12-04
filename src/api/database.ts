@@ -151,9 +151,13 @@ export function vacuumBlockedByDisk(usage: DatabaseUsage | undefined): boolean {
 /** Which friendly text replaces a raw error, or null to show the server's message. */
 export type DatabaseErrorKind = "unauthorized" | "forbidden" | "unavailable"
 
-// The server marks auth failures with fixed, untranslated codes (see useAuth);
+// The HTTP status decides first: a 401/403 from the dashboard or a proxy in
+// front of it may carry no JSON body and no status text (HTTP/2). Responses
+// with HTTP 200 mark auth failures with fixed, untranslated codes (see useAuth);
 // gateways answer 502-504 while the dashboard restarts or is busy.
 export function databaseErrorKind(e: unknown): DatabaseErrorKind | null {
+    if (e instanceof FetcherError && e.status === 401) return "unauthorized"
+    if (e instanceof FetcherError && e.status === 403) return "forbidden"
     const message = e instanceof Error ? e.message : String(e ?? "")
     if (message.startsWith("ApiErrorUnauthorized") || message === "Unauthorized")
         return "unauthorized"
