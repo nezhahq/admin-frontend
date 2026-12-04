@@ -408,6 +408,43 @@ test("a lasting idle state after the restart reports the lost result instead of 
     expect(pollCalls()).toBe(calls)
 })
 
+test("another job's result lasting after the restart reports the lost result as well", async () => {
+    mocks.get.mockResolvedValueOnce(thisRestart("restarting"))
+    renderPage()
+    await tick(0)
+    mocks.get.mockResolvedValue(
+        restartJob("succeeded", { started_at: OLDER_JOB, finished_at: "2000-01-01T01:00:00Z" }),
+    )
+    for (let i = 0; i < 9; i++) await tick(2000)
+    expect(overlay()).toBeTruthy()
+    expect(screen.queryByText("Database.Restart.ResultMissing")).toBeNull()
+    await tick(2000)
+    expect(overlay()).toBeNull()
+    expect(screen.getByText("Database.Restart.ResultMissing")).toBeTruthy()
+    expect(screen.queryByText("Backup.Restart.Timeout")).toBeNull()
+    expect(toasts.success).not.toHaveBeenCalled()
+    const calls = pollCalls()
+    await tick(10000)
+    expect(pollCalls()).toBe(calls)
+})
+
+test("idle polls and another job's result count together towards the lost result", async () => {
+    mocks.get.mockResolvedValueOnce(thisRestart("restarting"))
+    renderPage()
+    await tick(0)
+    mocks.get.mockResolvedValue(usage("idle"))
+    for (let i = 0; i < 5; i++) await tick(2000)
+    mocks.get.mockResolvedValue(
+        restartJob("failed", { started_at: OLDER_JOB, finished_at: "2000-01-01T01:00:00Z" }),
+    )
+    for (let i = 0; i < 4; i++) await tick(2000)
+    expect(overlay()).toBeTruthy()
+    await tick(2000)
+    expect(overlay()).toBeNull()
+    expect(screen.getByText("Database.Restart.ResultMissing")).toBeTruthy()
+    expect(toasts.error).not.toHaveBeenCalled()
+})
+
 test("idle polls interrupted by this cleanup's result still end normally", async () => {
     mocks.get.mockResolvedValueOnce(thisRestart("restarting"))
     renderPage()

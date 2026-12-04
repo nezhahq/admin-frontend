@@ -48,10 +48,11 @@ const JOB_POLL_MS = 2000
 const RESTART_TIMEOUT_MS = 5 * 60 * 1000
 /**
  * The new process loads the compaction result before it serves requests, so
- * an idle job after the restart means the result was lost. Do not give up on
- * one idle poll, but after this many in a row in a working dashboard.
+ * an idle job or another job's final result after the restart means this
+ * cleanup's result was lost. Do not give up on one such poll, but after this
+ * many in a row in a working dashboard.
  */
-const RESTART_IDLE_POLLS = 10
+const RESTART_MISSING_POLLS = 10
 const ESTIMATE_DEBOUNCE_MS = 300
 
 type RetentionChoice = (typeof RETENTION_PRESETS)[number] | "custom"
@@ -92,8 +93,8 @@ export default function DatabasePage() {
     const [pollError, setPollError] = useState<Error | null>(null)
     // started_at of the cleanup whose restart we are waiting for (see below).
     const awaitingRestart = useRef<string | null>(null)
-    const idlePolls = useRef(0)
-    const [restartIdlePolls, setRestartIdlePolls] = useState(0)
+    const missingPolls = useRef(0)
+    const [restartMissingPolls, setRestartMissingPolls] = useState(0)
     const usage = useSWR<DatabaseUsage>(
         isAdmin ? DATABASE_USAGE_KEY : null,
         async () => {
@@ -102,11 +103,13 @@ export default function DatabasePage() {
                 failures.current = 0
                 setPollFailures(0)
                 setPollError(null)
-                idlePolls.current =
-                    awaitingRestart.current !== null && next.job.state === "idle"
-                        ? idlePolls.current + 1
-                        : 0
-                setRestartIdlePolls(idlePolls.current)
+                const awaited = awaitingRestart.current
+                const resultMissing =
+                    awaited !== null &&
+                    (next.job.state === "idle" ||
+                        (next.job.started_at !== awaited && !isJobRunning(next.job.state)))
+                missingPolls.current = resultMissing ? missingPolls.current + 1 : 0
+                setRestartMissingPolls(missingPolls.current)
                 return next
             } catch (e) {
                 // Read SWR's cache, not render state: mutate() starts the
@@ -207,9 +210,10 @@ export default function DatabasePage() {
     //
     // The wait is tied to that cleanup (its started_at, which the result after
     // the restart keeps): a poll that returns no job yet (idle) or another
-    // job's result keeps the overlay and the polling going; only a successful
-    // poll about this cleanup ends it, with its final state, or with
-    // "deleting" when the failed polls were a disconnect after all.
+    // job's result keeps the overlay and the polling going, until several such
+    // polls in a row report the lost result; only a successful poll about this
+    // cleanup ends it, with its final state, or with "deleting" when the failed
+    // polls were a disconnect after all.
     const suspectedRestart =
         runningMode === "restart" && job?.state === "deleting" && pollFailures >= POLL_FAILURE_LIMIT
     const [pendingRestart, setPendingRestart] = useState<string | null>(null)
@@ -224,7 +228,7 @@ export default function DatabasePage() {
             }
             return
         }
-        if (restartIdlePolls >= RESTART_IDLE_POLLS) {
+        if (restartMissingPolls >= RESTART_MISSING_POLLS) {
             setPendingRestart(null)
             setRestartResultMissing(true)
             return
@@ -233,7 +237,7 @@ export default function DatabasePage() {
             return
         setPendingRestart(null)
         announce(job)
-    }, [job, pollFailures, pendingRestart, suspectedRestart, restartIdlePolls, announce])
+    }, [job, pollFailures, pendingRestart, suspectedRestart, restartMissingPolls, announce])
     const restartActive = pendingRestart !== null || job?.state === "restarting" || suspectedRestart
     const [restartTimedOut, setRestartTimedOut] = useState(false)
     useEffect(() => {
