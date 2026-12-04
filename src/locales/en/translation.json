@@ -604,7 +604,21 @@
             "Description": "About {{size}} of free space in the database can be reclaimed, but an online compaction would take long, so the weekly maintenance and manual maintenance skip it to keep the dashboard responsive. After one compaction, later maintenance reclaims space in small batches automatically.",
             "Restart": "Run a cleanup below and choose \"Compact while restarting the dashboard\".",
             "Online": "The dashboard cannot restart itself here. Run a cleanup below and choose \"Compact now\" at a quiet time: the dashboard does not respond while compacting.",
-            "NoCleanup": "The database cannot be compacted from this page, because service history is not stored in SQLite."
+            "NoCleanup": "The database cannot be compacted from this page, because service history is not stored in SQLite.",
+            "CompactRestart": "Click \"Compact database\" and choose \"Compact while restarting the dashboard\"; no records are deleted.",
+            "CompactOnline": "The dashboard cannot restart itself here, so it can only compact now: do it at a quiet time, the dashboard does not respond while compacting. No records are deleted.",
+            "AlsoCleanup": "You can also compact together with a cleanup of old history below.",
+            "Compact": "Compact database"
+        },
+        "Compact": {
+            "Title": "Compact the database?",
+            "NoDeletion": "Only the database file is compacted; no records are deleted.",
+            "Run": "Compact",
+            "Running": "Compacting the database…",
+            "Started": "Compaction started",
+            "Finished": "Compaction finished",
+            "Failed": "Compaction failed",
+            "SkippedNoSpace": "The compaction was skipped: not enough disk space"
         },
         "Usage": {
             "Title": "Database usage",
@@ -686,7 +700,10 @@
             "Failed": "Last cleanup failed after deleting {{rows}} records. You can run it again.",
             "VacuumNoSpace": "Compaction was skipped because of insufficient disk space.",
             "VacuumNotRequested": "Compaction was not requested, so the file size did not change.",
-            "RestartDone": "The database was compacted while the dashboard restarted."
+            "RestartDone": "The database was compacted while the dashboard restarted.",
+            "CompactSucceeded": "The last compaction freed {{size}}.",
+            "CompactFailed": "The last compaction failed; you can run it again.",
+            "CompactSkippedNoSpace": "The last compaction was skipped for lack of disk space; the database is unchanged. Free up space and run it again."
         },
         "Error": {
             "Unauthorized": "Your sign-in could not be verified right now, possibly because the dashboard is busy compacting the database. Try again shortly; if it keeps happening, sign in again.",

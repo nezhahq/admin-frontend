@@ -1,5 +1,6 @@
 import { formatBytes } from "@/api/backup"
 import {
+    CompactMode,
     DATABASE_USAGE_KEY,
     DatabaseCleanupJob,
     DatabaseUsage,
@@ -11,6 +12,8 @@ import {
     RETENTION_PRESETS,
     RETENTION_WEEK_CHART_DAYS,
     VacuumMode,
+    canCompact,
+    compactionSkippedForDisk,
     databaseErrorKind,
     defaultVacuumMode,
     getDatabaseUsage,
@@ -19,6 +22,7 @@ import {
     jobVacuumMode,
     knownDiskFree,
     parseRetentionDays,
+    startCompaction,
     startHistoryCleanup,
     vacuumBlockedByDisk,
 } from "@/api/database"
@@ -168,6 +172,9 @@ export default function DatabasePage() {
               ? recommended
               : "none"
 
+    // The compaction alone (vacuum_recommended notice): null while closed.
+    const [compactMode, setCompactMode] = useState<CompactMode | null>(null)
+
     const [plan, setPlan] = useState<CleanupPlan | null>(null)
     const [step, setStep] = useState<"confirm" | "final" | null>(null)
     const [submitting, setSubmitting] = useState(false)
@@ -180,8 +187,14 @@ export default function DatabasePage() {
             const id = `${j.started_at}/${j.state}`
             if (announced.current === id) return
             announced.current = id
-            if (j.state === "succeeded") toast.success(t("Database.Cleanup.Finished"))
-            else toast.error(t("Database.Cleanup.Failed"), { description: j.error })
+            // "succeeded" without compacting: say so, not that it worked.
+            if (compactionSkippedForDisk(j)) {
+                toast.error(t("Database.Compact.SkippedNoSpace"))
+                return
+            }
+            const ns = j.compact_only ? "Database.Compact" : "Database.Cleanup"
+            if (j.state === "succeeded") toast.success(t(`${ns}.Finished`))
+            else toast.error(t(`${ns}.Failed`), { description: j.error })
         },
         [t],
     )
@@ -345,6 +358,30 @@ export default function DatabasePage() {
         setStep("confirm")
     }
 
+    function openCompact() {
+        setCompactMode(data?.restart_available ? "restart" : "online")
+    }
+
+    async function runCompaction() {
+        if (!compactMode) return
+        setSubmitting(true)
+        setRestartResultMissing(false)
+        try {
+            const started = await startCompaction(compactMode)
+            prevJob.current = started
+            await usage.mutate((cur) => (cur ? { ...cur, job: started } : cur), {
+                revalidate: true,
+            })
+            toast.success(t("Database.Compact.Started"))
+        } catch (e) {
+            toast.error(t("Error"), { description: errorText(e) })
+            void usage.mutate()
+        } finally {
+            setSubmitting(false)
+            setCompactMode(null)
+        }
+    }
+
     async function runCleanup() {
         if (!plan) return
         setSubmitting(true)
@@ -464,15 +501,48 @@ export default function DatabasePage() {
                                             size: formatBytes(data.free_pages_size),
                                         })}
                                     </p>
-                                    <p>
-                                        {!data.history_available
-                                            ? t("Database.VacuumRecommended.NoCleanup")
-                                            : data.restart_available
-                                              ? t("Database.VacuumRecommended.Restart")
-                                              : t("Database.VacuumRecommended.Online")}
-                                    </p>
+                                    {canCompact(data) ? (
+                                        <>
+                                            <p>
+                                                {data.restart_available
+                                                    ? t("Database.VacuumRecommended.CompactRestart")
+                                                    : t("Database.VacuumRecommended.CompactOnline")}
+                                            </p>
+                                            {data.history_available && (
+                                                <p>{t("Database.VacuumRecommended.AlsoCleanup")}</p>
+                                            )}
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                disabled={submitting}
+                                                onClick={openCompact}
+                                            >
+                                                {t("Database.VacuumRecommended.Compact")}
+                                            </Button>
+                                        </>
+                                    ) : (
+                                        // No compaction route: compact through a cleanup.
+                                        <p>
+                                            {!data.history_available
+                                                ? t("Database.VacuumRecommended.NoCleanup")
+                                                : data.restart_available
+                                                  ? t("Database.VacuumRecommended.Restart")
+                                                  : t("Database.VacuumRecommended.Online")}
+                                        </p>
+                                    )}
                                 </div>
                             )}
+                            {job?.compact_only && running && (
+                                <p className="mt-3 text-sm" data-testid="database-compact-running">
+                                    {t("Database.Compact.Running")}
+                                </p>
+                            )}
+                            {job?.compact_only &&
+                                (job.state === "succeeded" || job.state === "failed") && (
+                                    <div className="mt-3">
+                                        <JobResult job={job} />
+                                    </div>
+                                )}
                         </CardContent>
                     </Card>
 
@@ -671,9 +741,11 @@ export default function DatabasePage() {
                                             : t("Database.Cleanup.Run")}
                                 </Button>
 
-                                {job && (job.state === "succeeded" || job.state === "failed") && (
-                                    <JobResult job={job} />
-                                )}
+                                {job &&
+                                    !job.compact_only &&
+                                    (job.state === "succeeded" || job.state === "failed") && (
+                                        <JobResult job={job} />
+                                    )}
                             </CardContent>
                         </Card>
                     )}
@@ -790,6 +862,74 @@ export default function DatabasePage() {
                     )}
                 </AlertDialogContent>
             </AlertDialog>
+            <AlertDialog
+                open={compactMode !== null}
+                onOpenChange={(open) => {
+                    if (!open && !submitting) setCompactMode(null)
+                }}
+            >
+                <AlertDialogContent data-testid="database-compact-dialog">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t("Database.Compact.Title")}</AlertDialogTitle>
+                        <AlertDialogDescription asChild>
+                            <div className="space-y-2">
+                                <p>{t("Database.Compact.NoDeletion")}</p>
+                                <fieldset disabled={submitting} className="flex flex-col gap-2">
+                                    {(["restart", "online"] as const).map((m) => (
+                                        <label
+                                            key={m}
+                                            className={cn(
+                                                "flex items-start gap-2 rounded-md border px-3 py-2 text-sm",
+                                                compactMode === m && "border-primary",
+                                                m === "restart" && !data?.restart_available
+                                                    ? "cursor-not-allowed opacity-60"
+                                                    : "cursor-pointer",
+                                            )}
+                                        >
+                                            <input
+                                                type="radio"
+                                                name="compact-mode"
+                                                value={m}
+                                                className="mt-1"
+                                                checked={compactMode === m}
+                                                disabled={
+                                                    m === "restart" && !data?.restart_available
+                                                }
+                                                onChange={() => setCompactMode(m)}
+                                            />
+                                            <span>
+                                                <span className="text-foreground">
+                                                    {t(`Database.Mode.${m}`)}
+                                                </span>
+                                                <span className="block">
+                                                    {m === "restart" && !data?.restart_available
+                                                        ? t("Database.Mode.RestartUnavailable")
+                                                        : m === "restart"
+                                                          ? t(
+                                                                "Database.Confirm.RestartImpactNoTime",
+                                                            )
+                                                          : t(
+                                                                "Database.Confirm.OnlineImpactNoTime",
+                                                            )}
+                                                </span>
+                                            </span>
+                                        </label>
+                                    ))}
+                                </fieldset>
+                                {compactMode === "restart" && (
+                                    <p>{t("Database.Confirm.RestartRequirement")}</p>
+                                )}
+                            </div>
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={submitting}>{t("Cancel")}</AlertDialogCancel>
+                        <Button disabled={submitting || !compactMode} onClick={runCompaction}>
+                            {submitting ? t("Loading") + "..." : t("Database.Compact.Run")}
+                        </Button>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
             <RestartOverlay
                 active={restartActive}
                 watch={false}
@@ -805,27 +945,40 @@ export default function DatabasePage() {
 function JobResult({ job }: { job: DatabaseCleanupJob }) {
     const { t } = useTranslation()
     const ok = job.state === "succeeded"
+    const skipped = compactionSkippedForDisk(job)
     return (
         <div
             role="status"
             data-testid="database-job-result"
             className={cn(
                 "rounded border p-3 text-sm",
-                ok ? "border-green-600/40" : "border-destructive bg-destructive/10",
+                skipped
+                    ? "border-amber-500/50 bg-amber-500/10"
+                    : ok
+                      ? "border-green-600/40"
+                      : "border-destructive bg-destructive/10",
             )}
         >
             <p className="font-medium">
-                {ok
-                    ? t("Database.Result.Succeeded", {
-                          rows: job.deleted_rows.toLocaleString(),
-                          size: formatBytes(job.freed_size),
-                      })
-                    : t("Database.Result.Failed", { rows: job.deleted_rows.toLocaleString() })}
+                {skipped
+                    ? t("Database.Result.CompactSkippedNoSpace")
+                    : job.compact_only
+                      ? ok
+                          ? t("Database.Result.CompactSucceeded", {
+                                size: formatBytes(job.freed_size),
+                            })
+                          : t("Database.Result.CompactFailed")
+                      : ok
+                        ? t("Database.Result.Succeeded", {
+                              rows: job.deleted_rows.toLocaleString(),
+                              size: formatBytes(job.freed_size),
+                          })
+                        : t("Database.Result.Failed", { rows: job.deleted_rows.toLocaleString() })}
             </p>
             {ok && job.vacuum_mode === "restart" && job.vacuum_skipped === "" && (
                 <p className="text-muted-foreground mt-1">{t("Database.Result.RestartDone")}</p>
             )}
-            {ok && job.vacuum_skipped === "insufficient_disk" && (
+            {ok && !skipped && job.vacuum_skipped === "insufficient_disk" && (
                 <p className="text-destructive mt-1">{t("Database.Result.VacuumNoSpace")}</p>
             )}
             {ok && job.vacuum_skipped === "not_requested" && (
