@@ -158,7 +158,7 @@
     "Profile": "Profil",
     "NoResults": "Keine Ergebnisse",
     "SpecificServers": "Spezifischer Server",
-    "MaximumRetryAttempts": "Maximale Zeit für Wiederversuche",
+    "MaximumRetryAttempts": "Maximale Anzahl an Wiederholungsversuchen",
     "Refresh": "Aktualisieren",
     "UpdateProfile": "Update Profil",
     "OriginalPassword": "Original-Passwort",

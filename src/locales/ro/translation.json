@@ -112,7 +112,7 @@
     "Once": "Odată",
     "Provider": "Furnizor",
     "Domains": "Domenii",
-    "MaximumRetryAttempts": "Durata maximă pentru încercările de reluare",
+    "MaximumRetryAttempts": "Număr maxim de reîncercări",
     "Refresh": "Reincarcă",
     "CopyPath": "Copiază calea",
     "Goto": "Accesează",

@@ -116,7 +116,7 @@
     "Refresh": "Actualizar",
     "CreateDDNS": "Crear DDNS",
     "VerifyTLS": "Verificar TLS",
-    "MaximumRetryAttempts": "Tiempo máximo para intentos de reintento",
+    "MaximumRetryAttempts": "Número máximo de reintentos",
     "CopyPath": "Copiar ruta",
     "Credential": "Credencial",
     "Uploading": "Subiendo",

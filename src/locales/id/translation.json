@@ -112,7 +112,7 @@
     "Once": "Sekali",
     "Provider": "Penyedia",
     "Domains": "Domain",
-    "MaximumRetryAttempts": "Waktu maksimum untuk upaya ulang",
+    "MaximumRetryAttempts": "Jumlah maksimum percobaan ulang",
     "Refresh": "Segarkan",
     "CopyPath": "Salin jalur",
     "Goto": "Pergi ke",
