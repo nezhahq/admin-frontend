@@ -4,6 +4,7 @@ import {
     SCOPE_OPTIONS,
     createApiToken,
     deleteApiToken,
+    isHighPrivilegeScope,
     listApiTokens,
     parseExpiresInDaysInput,
     parseServerIDsInput,
@@ -31,6 +32,8 @@ import {
     TableRow,
 } from "@/components/ui/table"
 import { useAuth } from "@/hooks/useAuth"
+import { cn } from "@/lib/utils"
+import { ShieldAlert } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -112,12 +115,7 @@ export default function ApiTokensPage() {
                                 <TableCell>
                                     <div className="flex flex-wrap gap-1">
                                         {(tok.scopes ?? []).map((s) => (
-                                            <span
-                                                key={s}
-                                                className="rounded bg-secondary px-1.5 py-0.5 text-xs"
-                                            >
-                                                {s}
-                                            </span>
+                                            <ScopeChip key={s} scope={s} />
                                         ))}
                                     </div>
                                 </TableCell>
@@ -166,6 +164,26 @@ export default function ApiTokensPage() {
     )
 }
 
+// High-privilege scopes turn a token into an administrator, so they are
+// told apart from the ordinary ones wherever they are shown.
+function ScopeChip({ scope }: { scope: string }) {
+    const high = isHighPrivilegeScope(scope)
+    return (
+        <span
+            data-privilege={high ? "high" : "normal"}
+            className={cn(
+                "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs",
+                high
+                    ? "border border-destructive/40 bg-destructive/10 font-medium text-destructive"
+                    : "bg-secondary",
+            )}
+        >
+            {high && <ShieldAlert className="size-3" aria-hidden />}
+            {scope}
+        </span>
+    )
+}
+
 function CreateApiTokenDialog({
     open,
     onOpenChange,
@@ -187,6 +205,9 @@ function CreateApiTokenDialog({
     const toggleScope = (s: string) => {
         setScopes((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]))
     }
+    const ordinaryScopes = SCOPE_OPTIONS.filter((s) => !isHighPrivilegeScope(s.value))
+    const highPrivilegeScopes = SCOPE_OPTIONS.filter((s) => isHighPrivilegeScope(s.value))
+    const highPrivilegeSelected = scopes.some(isHighPrivilegeScope)
 
     const submit = async () => {
         if (!name.trim()) {
@@ -232,7 +253,9 @@ function CreateApiTokenDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-md">
+            {/* The scope list and the high-privilege section outgrow short
+                screens; keep the title and the buttons reachable. */}
+            <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
                 <DialogHeader>
                     <DialogTitle>{t("CreateApiToken")}</DialogTitle>
                     <DialogDescription>{t("CreateApiTokenDescription")}</DialogDescription>
@@ -245,31 +268,64 @@ function CreateApiTokenDialog({
                     <div className="grid gap-2">
                         <Label>{t("Scopes")}</Label>
                         <div className="max-h-72 space-y-2 overflow-y-auto pr-2">
-                            {SCOPE_OPTIONS.map((s) => {
-                                const adminOnly =
-                                    s.value === "nezha:*" || s.value === "nezha:admin:*"
-                                const disabled = adminOnly && !isAdmin
-                                return (
-                                    <label
-                                        key={s.value}
-                                        className={`flex items-start gap-2 text-sm ${disabled ? "opacity-40" : ""}`}
-                                    >
-                                        <Checkbox
-                                            checked={scopes.includes(s.value)}
-                                            onCheckedChange={() =>
-                                                !disabled && toggleScope(s.value)
-                                            }
-                                            disabled={disabled}
-                                        />
-                                        <div className="flex flex-col">
-                                            <span className="font-mono text-xs">{s.value}</span>
-                                            <span className="text-xs text-muted-foreground">
-                                                {s.desc}
+                            {ordinaryScopes.map((s) => (
+                                <label key={s.value} className="flex items-start gap-2 text-sm">
+                                    <Checkbox
+                                        checked={scopes.includes(s.value)}
+                                        onCheckedChange={() => toggleScope(s.value)}
+                                    />
+                                    <div className="flex flex-col">
+                                        <span className="font-mono text-xs">{s.value}</span>
+                                        <span className="text-xs text-muted-foreground">
+                                            {s.desc}
+                                        </span>
+                                    </div>
+                                </label>
+                            ))}
+                        </div>
+                        {/* Kept out of the scrolling list so they are never picked unseen. */}
+                        <div
+                            role="group"
+                            aria-label={t("ApiTokenHighPrivilegeSection")}
+                            className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3"
+                        >
+                            <div className="flex items-center gap-1.5 text-xs font-medium text-destructive">
+                                <ShieldAlert className="size-4" aria-hidden />
+                                {t("ApiTokenHighPrivilegeSection")}
+                            </div>
+                            {highPrivilegeScopes.map((s) => (
+                                <label
+                                    key={s.value}
+                                    className={cn(
+                                        "flex items-start gap-2 text-sm",
+                                        !isAdmin && "opacity-40",
+                                    )}
+                                >
+                                    <Checkbox
+                                        checked={scopes.includes(s.value)}
+                                        onCheckedChange={() => isAdmin && toggleScope(s.value)}
+                                        disabled={!isAdmin}
+                                    />
+                                    <div className="flex flex-col">
+                                        <span className="flex items-center gap-1.5">
+                                            <span className="font-mono text-xs font-medium text-destructive">
+                                                {s.value}
                                             </span>
-                                        </div>
-                                    </label>
-                                )
-                            })}
+                                            <span className="rounded bg-destructive px-1 py-px text-[10px] font-medium text-destructive-foreground">
+                                                {t("ApiTokenHighPrivilege")}
+                                            </span>
+                                        </span>
+                                        <span className="text-xs text-muted-foreground">
+                                            {s.desc}
+                                        </span>
+                                    </div>
+                                </label>
+                            ))}
+                            {highPrivilegeSelected && (
+                                <p role="alert" className="text-xs text-destructive">
+                                    {t("ApiTokenHighPrivilegeWarning")}
+                                </p>
+                            )}
                         </div>
                     </div>
                     <div className="grid gap-2">
