@@ -165,6 +165,29 @@ test.each([
     },
 )
 
+test("empty selects show their placeholders when editing", async () => {
+    await openCard(savedProfile)
+    expect(screen.getByText("DDNSForm.SelectRequestMethod")).toBeTruthy()
+    expect(screen.getByText("DDNSForm.SelectRequestType")).toBeTruthy()
+    cleanup()
+    await openCard({ ...savedProfile, provider: "" } as ModelDDNSProfile)
+    expect(screen.getByText("DDNSForm.SelectProvider")).toBeTruthy()
+})
+
+test("selects with a saved value show it, not the placeholder", async () => {
+    await openCard({
+        ...savedProfile,
+        webhook_method: 2,
+        webhook_request_type: 2,
+    } as ModelDDNSProfile)
+    expect(screen.queryByText("DDNSForm.SelectRequestMethod")).toBeNull()
+    expect(screen.queryByText("DDNSForm.SelectRequestType")).toBeNull()
+    const dialog = screen.getByRole("dialog")
+    expect(dialog.textContent).toContain("POST")
+    expect(dialog.textContent).toContain("Form")
+    expect(dialog.textContent).toContain("webhook")
+})
+
 test("more than 10 retry attempts is rejected before submitting", async () => {
     await openCard(savedProfile)
     const retries = screen.getByDisplayValue("3")
