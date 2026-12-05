@@ -128,6 +128,7 @@
     "RequestType": "请求类型",
     "RequestBody": "请求体",
     "DDNSForm": {
+        "ShowHelp": "{{field}}说明",
         "CredentialIDHint": "tencentcloud 填写 SecretId；cloudflare、he 不使用。Webhook 模板中可用 #access_id# 引用。",
         "CredentialSecretHint": "cloudflare 填写 API Token，tencentcloud 填写 SecretKey，he 填写该记录的 DDNS 密钥。Webhook 模板中可用 #access_secret# 引用。",
         "MaxRetriesHint": "每个域名的每类记录更新失败时最多尝试的次数，范围 1–10，默认 3。",
@@ -135,6 +136,7 @@
         "WebhookURLExample": "示例：{{url}}",
         "HeadersHint": "填写不嵌套的 JSON 对象，可使用占位符。",
         "RequestBodyHint": "GET 和 DELETE 不发送请求体。JSON 类型：占位符替换后不带引号，请在模板中自行加上引号。Form 类型：填写不嵌套的 JSON 对象，每个键作为一个表单字段发送。",
+        "RequestBodyShortHint": "JSON 类型需自行给占位符加引号。",
         "PlaceholdersHint": "占位符：#ip# 为本次更新的记录地址（A 记录为 IPv4 地址，AAAA 记录为 IPv6 地址）；#type# 为 ipv4 或 ipv6；#record# 为 A 或 AAAA；#domain# 为本次更新的域名；#access_id#、#access_secret# 分别为凭据 1、凭据 2。",
         "IPVersionHint": "至少启用一项，否则不会更新。启用的类型分别更新：A 记录使用 IPv4 地址，AAAA 记录使用 IPv6 地址。Webhook 每次请求只更新一条记录；某类地址为空时不发送该类请求，请求失败时按最大重试次数单独重试。"
     },

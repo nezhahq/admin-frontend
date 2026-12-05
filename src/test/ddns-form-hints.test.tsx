@@ -42,28 +42,41 @@ test("the webhook URL example puts placeholders only in query parameter values",
     expect(placeholdersIn(webhookURLExample).length).toBeGreaterThan(0)
 })
 
-test("the form shows the example and the hints", async () => {
+test("long hints open from help icons instead of lengthening the form", async () => {
     render(<DDNSCard providers={["dummy", "webhook"]} mutate={vi.fn() as never} />)
     await act(async () => {
         fireEvent.click(screen.getByRole("button"))
     })
-    const placeholders = Array.from(document.querySelectorAll("textarea"), (el) =>
+    const placeholders = Array.from(document.querySelectorAll("textarea, input"), (el) =>
         el.getAttribute("placeholder"),
     )
     expect(placeholders).toContain(webhookRequestBodyExample)
-    // The URL example is longer than the input, so the hint shows it in full.
-    expect(screen.getByText(`DDNSForm.WebhookURLExample ${webhookURLExample}`)).toBeTruthy()
+    expect(placeholders).toContain(webhookURLExample)
+
+    // Only the one-line request body hint is shown under the fields.
+    expect(screen.getByText("DDNSForm.RequestBodyShortHint")).toBeTruthy()
     for (const key of [
         "DDNSForm.CredentialIDHint",
-        "DDNSForm.CredentialSecretHint",
         "DDNSForm.MaxRetriesHint",
         "DDNSForm.WebhookURLHint",
-        "DDNSForm.HeadersHint",
-        "DDNSForm.RequestBodyHint",
         "DDNSForm.PlaceholdersHint",
         "DDNSForm.IPVersionHint",
     ])
-        expect(screen.getByText(key)).toBeTruthy()
+        expect(screen.queryByText(key)).toBeNull()
+
+    // One help button per field that has a long hint; they are real buttons,
+    // so click, touch and keyboard all open them.
+    const helps = screen.getAllByRole("button", { name: "DDNSForm.ShowHelp" })
+    expect(helps).toHaveLength(7)
+    for (const b of helps) expect(b.getAttribute("type")).toBe("button")
+
+    // The URL help shows the full example and the placeholder list.
+    await act(async () => {
+        fireEvent.click(helps[3])
+    })
+    expect(screen.getByText("DDNSForm.WebhookURLHint")).toBeTruthy()
+    expect(screen.getByText(`DDNSForm.WebhookURLExample ${webhookURLExample}`)).toBeTruthy()
+    expect(screen.getByText("DDNSForm.PlaceholdersHint")).toBeTruthy()
 })
 
 test.each([
@@ -79,5 +92,6 @@ test.each([
     for (const text of Object.values(texts))
         for (const p of placeholdersIn(text)) expect(PLACEHOLDERS).toContain(p)
     expect(texts.WebhookURLExample).toContain("{{url}}")
+    expect(texts.ShowHelp).toContain("{{field}}")
     expect(placeholdersIn(texts.PlaceholdersHint).sort()).toEqual([...PLACEHOLDERS].sort())
 })
