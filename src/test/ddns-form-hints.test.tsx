@@ -149,15 +149,21 @@ test("a new profile defaults to GET and JSON instead of empty selects", async ()
     })
 })
 
-test("editing a profile saved without method or request type shows and keeps GET and JSON", async () => {
-    await openCard(savedProfile)
-    await submit()
-    expect(updateDDNSProfile).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(updateDDNSProfile).mock.calls[0][1]).toMatchObject({
-        webhook_method: 1,
-        webhook_request_type: 1,
-    })
-})
+test.each([
+    ["neither", {}],
+    ["only the request type", { webhook_request_type: 1, webhook_request_body: '{"ip":"#ip#"}' }],
+    ["only the method", { webhook_method: 2 }],
+])(
+    "editing a profile saved with %s of method and request type keeps them as saved",
+    async (_case, saved) => {
+        await openCard({ ...savedProfile, ...saved } as ModelDDNSProfile)
+        await submit()
+        expect(updateDDNSProfile).toHaveBeenCalledTimes(1)
+        const sent = vi.mocked(updateDDNSProfile).mock.calls[0][1]
+        expect(sent.webhook_method).toBe((saved as ModelDDNSProfile).webhook_method)
+        expect(sent.webhook_request_type).toBe((saved as ModelDDNSProfile).webhook_request_type)
+    },
+)
 
 test("more than 10 retry attempts is rejected before submitting", async () => {
     await openCard(savedProfile)

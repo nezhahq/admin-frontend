@@ -60,11 +60,14 @@ export const webhookRequestBodyExample = `{
   "domain": "#domain#"
 }`
 
-// Both fields are optional in the API, and the selects used to start empty.
-// A webhook profile saved that way fails every update: without a request type
-// the dashboard rejects any method other than GET and DELETE, and an empty
-// method is sent as GET anyway. Default to GET (what an empty method already
-// meant) and JSON, the same defaults as the notifier form.
+// Defaults for new profiles only. Both fields are optional in the API, and the
+// selects used to start empty: a webhook saved that way fails every update,
+// since without a request type the dashboard rejects any method other than GET
+// and DELETE, and an empty method is sent as GET. GET (what an empty method
+// already meant) and JSON are also the notifier form's defaults. Saved profiles
+// keep what they have: filling in only the missing one of the two would change
+// how an existing webhook is sent (an empty method with a JSON body is sent as
+// GET with that body, an explicit GET sends none).
 const defaultWebhookMethod = 1 // GET, see ddnsTypes
 const defaultWebhookRequestType = 1 // JSON, see ddnsRequestTypes
 
@@ -129,8 +132,8 @@ export const DDNSCard: React.FC<DDNSCardProps> = ({ data, providers, mutate }) =
                   access_id: source.access_id ?? "",
                   access_secret: source.access_secret ?? "",
                   webhook_url: source.webhook_url ?? "",
-                  webhook_method: source.webhook_method ?? defaultWebhookMethod,
-                  webhook_request_type: source.webhook_request_type ?? defaultWebhookRequestType,
+                  webhook_method: source.webhook_method,
+                  webhook_request_type: source.webhook_request_type,
                   webhook_request_body: source.webhook_request_body ?? "",
                   webhook_headers: source.webhook_headers ?? "",
               }
