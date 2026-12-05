@@ -45,6 +45,11 @@ import { z } from "zod"
 
 import { Textarea } from "./ui/textarea"
 
+// Example webhook URL. It is longer than the input, so the hint below shows
+// it in full as well.
+export const webhookURLExample =
+    "https://ddns.example.com/update?hostname=#domain#&type=#record#&ip=#ip#"
+
 // Example request body for the webhook provider. It must stay valid JSON: the
 // dashboard substitutes placeholders without adding quotes (JSON type), and
 // parses the template as a JSON object (Form type).
@@ -289,13 +294,17 @@ export const DDNSCard: React.FC<DDNSCardProps> = ({ data, providers, mutate }) =
                                         <FormItem>
                                             <FormLabel>Webhook URL</FormLabel>
                                             <FormControl>
-                                                <Input
-                                                    placeholder="https://ddns.example.com/update?hostname=#domain#&type=#record#&ip=#ip#"
-                                                    {...field}
-                                                />
+                                                <Input placeholder={webhookURLExample} {...field} />
                                             </FormControl>
                                             <FormDescription>
-                                                {t("DDNSForm.WebhookURLHint")}
+                                                <span className="block">
+                                                    {t("DDNSForm.WebhookURLHint")}
+                                                </span>
+                                                <span className="block break-all">
+                                                    {t("DDNSForm.WebhookURLExample", {
+                                                        url: webhookURLExample,
+                                                    })}
+                                                </span>
                                             </FormDescription>
                                             <FormMessage />
                                         </FormItem>

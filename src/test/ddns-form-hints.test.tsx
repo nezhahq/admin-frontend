@@ -1,4 +1,4 @@
-import { DDNSCard, webhookRequestBodyExample } from "@/components/ddns"
+import { DDNSCard, webhookRequestBodyExample, webhookURLExample } from "@/components/ddns"
 import ddnsSource from "@/components/ddns.tsx?raw"
 import en from "@/locales/en/translation.json"
 import zhCN from "@/locales/zh-CN/translation.json"
@@ -8,7 +8,9 @@ import { afterEach, expect, test, vi } from "vitest"
 
 vi.mock("sonner", () => ({ toast: vi.fn() }))
 vi.mock("react-i18next", () => ({
-    useTranslation: () => ({ t: (key: string) => key }),
+    useTranslation: () => ({
+        t: (key: string, opts?: { url?: string }) => (opts?.url ? `${key} ${opts.url}` : key),
+    }),
     initReactI18next: { type: "3rdParty", init: () => undefined },
 }))
 vi.mock("@/api/ddns", () => ({ createDDNSProfile: vi.fn(), updateDDNSProfile: vi.fn() }))
@@ -29,6 +31,17 @@ test("the webhook request body example is a valid template for both request type
     for (const p of placeholdersIn(webhookRequestBodyExample)) expect(PLACEHOLDERS).toContain(p)
 })
 
+test("the webhook URL example puts placeholders only in query parameter values", () => {
+    // The dashboard replaces placeholders only in query parameter values.
+    const url = new URL(webhookURLExample.replace(/#/g, "%23"))
+    expect(placeholdersIn(decodeURIComponent(url.origin + url.pathname))).toEqual([])
+    for (const [name, value] of url.searchParams) {
+        expect(placeholdersIn(name)).toEqual([])
+        for (const p of placeholdersIn(value)) expect(PLACEHOLDERS).toContain(p)
+    }
+    expect(placeholdersIn(webhookURLExample).length).toBeGreaterThan(0)
+})
+
 test("the form shows the example and the hints", async () => {
     render(<DDNSCard providers={["dummy", "webhook"]} mutate={vi.fn() as never} />)
     await act(async () => {
@@ -38,6 +51,8 @@ test("the form shows the example and the hints", async () => {
         el.getAttribute("placeholder"),
     )
     expect(placeholders).toContain(webhookRequestBodyExample)
+    // The URL example is longer than the input, so the hint shows it in full.
+    expect(screen.getByText(`DDNSForm.WebhookURLExample ${webhookURLExample}`)).toBeTruthy()
     for (const key of [
         "DDNSForm.CredentialIDHint",
         "DDNSForm.CredentialSecretHint",
@@ -63,5 +78,6 @@ test.each([
     expect(Object.keys(texts).sort()).toEqual(Object.keys((en as any).DDNSForm).sort())
     for (const text of Object.values(texts))
         for (const p of placeholdersIn(text)) expect(PLACEHOLDERS).toContain(p)
+    expect(texts.WebhookURLExample).toContain("{{url}}")
     expect(placeholdersIn(texts.PlaceholdersHint).sort()).toEqual([...PLACEHOLDERS].sort())
 })

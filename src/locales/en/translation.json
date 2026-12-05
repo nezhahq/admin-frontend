@@ -131,11 +131,12 @@
         "CredentialIDHint": "tencentcloud: the SecretId. Not used by cloudflare or he. In webhook templates, use #access_id#.",
         "CredentialSecretHint": "cloudflare: the API token; tencentcloud: the SecretKey; he: the DDNS key of the record. In webhook templates, use #access_secret#.",
         "MaxRetriesHint": "How many times to try updating each record of each domain before giving up. 1 to 10, default 3.",
-        "WebhookURLHint": "Placeholders are only replaced in query parameters, and the values are URL-encoded.",
+        "WebhookURLHint": "Placeholders are only replaced in the values of query parameters, not in parameter names or elsewhere in the URL, and the values are URL-encoded.",
+        "WebhookURLExample": "Example: {{url}}",
         "HeadersHint": "A JSON object without nesting. Placeholders can be used.",
         "RequestBodyHint": "GET and DELETE send no body. JSON: placeholders are replaced without quotes, so add the quotes in the template. Form: write a JSON object without nesting; each key is sent as a form field.",
         "PlaceholdersHint": "Placeholders: #ip# is the address of the record being updated (the IPv4 address for an A record, the IPv6 address for an AAAA record); #type# is ipv4 or ipv6; #record# is A or AAAA; #domain# is the domain being updated; #access_id# and #access_secret# are Credential 1 and Credential 2.",
-        "IPVersionHint": "Enable at least one, or nothing is updated. Each enabled type is updated separately: the A record with the IPv4 address and the AAAA record with the IPv6 address. Webhook sends one request per domain for each type."
+        "IPVersionHint": "Enable at least one, or nothing is updated. Each enabled type is updated separately: the A record with the IPv4 address and the AAAA record with the IPv6 address. Each webhook request updates one record; no request is sent for a type whose address is empty, and a failed request is retried on its own up to the maximum retry attempts."
     },
     "FileManager": "Pseudo File Manager",
     "Downloading": "Downloading",
