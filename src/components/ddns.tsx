@@ -14,6 +14,7 @@ import {
 import {
     Form,
     FormControl,
+    FormDescription,
     FormField,
     FormItem,
     FormLabel,
@@ -43,6 +44,14 @@ import { KeyedMutator } from "swr"
 import { z } from "zod"
 
 import { Textarea } from "./ui/textarea"
+
+// Example request body for the webhook provider. It must stay valid JSON: the
+// dashboard substitutes placeholders without adding quotes (JSON type), and
+// parses the template as a JSON object (Form type).
+export const webhookRequestBodyExample = `{
+  "ip": "#ip#",
+  "domain": "#domain#"
+}`
 
 interface DDNSCardProps {
     data?: ModelDDNSProfile
@@ -226,6 +235,9 @@ export const DDNSCard: React.FC<DDNSCardProps> = ({ data, providers, mutate }) =
                                             <FormControl>
                                                 <Input placeholder="Token ID" {...field} />
                                             </FormControl>
+                                            <FormDescription>
+                                                {t("DDNSForm.CredentialIDHint")}
+                                            </FormDescription>
                                             <FormMessage />
                                         </FormItem>
                                     )}
@@ -239,6 +251,9 @@ export const DDNSCard: React.FC<DDNSCardProps> = ({ data, providers, mutate }) =
                                             <FormControl>
                                                 <Input placeholder="Token Secret" {...field} />
                                             </FormControl>
+                                            <FormDescription>
+                                                {t("DDNSForm.CredentialSecretHint")}
+                                            </FormDescription>
                                             <FormMessage />
                                         </FormItem>
                                     )}
@@ -259,6 +274,9 @@ export const DDNSCard: React.FC<DDNSCardProps> = ({ data, providers, mutate }) =
                                                         {...fieldProps}
                                                     />
                                                 </FormControl>
+                                                <FormDescription>
+                                                    {t("DDNSForm.MaxRetriesHint")}
+                                                </FormDescription>
                                                 <FormMessage />
                                             </FormItem>
                                         )
@@ -272,10 +290,13 @@ export const DDNSCard: React.FC<DDNSCardProps> = ({ data, providers, mutate }) =
                                             <FormLabel>Webhook URL</FormLabel>
                                             <FormControl>
                                                 <Input
-                                                    placeholder="https://ddns.example.com/?record=#record#"
+                                                    placeholder="https://ddns.example.com/update?hostname=#domain#&type=#record#&ip=#ip#"
                                                     {...field}
                                                 />
                                             </FormControl>
+                                            <FormDescription>
+                                                {t("DDNSForm.WebhookURLHint")}
+                                            </FormDescription>
                                             <FormMessage />
                                         </FormItem>
                                     )}
@@ -349,6 +370,9 @@ export const DDNSCard: React.FC<DDNSCardProps> = ({ data, providers, mutate }) =
                                                     {...field}
                                                 />
                                             </FormControl>
+                                            <FormDescription>
+                                                {t("DDNSForm.HeadersHint")}
+                                            </FormDescription>
                                             <FormMessage />
                                         </FormItem>
                                     )}
@@ -362,10 +386,18 @@ export const DDNSCard: React.FC<DDNSCardProps> = ({ data, providers, mutate }) =
                                             <FormControl>
                                                 <Textarea
                                                     className="resize-y"
-                                                    placeholder='{&#13;&#10; "ip": #ip#,&#13;&#10; "domain": "#domain#"&#13;&#10;}'
+                                                    placeholder={webhookRequestBodyExample}
                                                     {...field}
                                                 />
                                             </FormControl>
+                                            <FormDescription>
+                                                <span className="block">
+                                                    {t("DDNSForm.RequestBodyHint")}
+                                                </span>
+                                                <span className="block">
+                                                    {t("DDNSForm.PlaceholdersHint")}
+                                                </span>
+                                            </FormDescription>
                                             <FormMessage />
                                         </FormItem>
                                     )}
@@ -410,6 +442,9 @@ export const DDNSCard: React.FC<DDNSCardProps> = ({ data, providers, mutate }) =
                                         </FormItem>
                                     )}
                                 />
+                                <p className="text-sm text-muted-foreground">
+                                    {t("DDNSForm.IPVersionHint")}
+                                </p>
                                 <DialogFooter className="justify-end">
                                     <DialogClose asChild>
                                         <Button type="button" className="my-2" variant="secondary">
