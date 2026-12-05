@@ -208,10 +208,22 @@ test("more than 10 retry attempts is rejected before submitting", async () => {
     expect(vi.mocked(updateDDNSProfile).mock.calls[0][1]).toMatchObject({ max_retries: 10 })
 })
 
-test("the keep-credential hint shows only when editing", async () => {
+test("fields the dashboard does not send back say so in their placeholder when editing", async () => {
+    const placeholders = () =>
+        Array.from(document.querySelectorAll("input, textarea"), (el) =>
+            el.getAttribute("placeholder"),
+        )
     await openCard()
-    expect(screen.queryByText("DDNSForm.CredentialSecretKeepHint")).toBeNull()
+    // New profiles show the examples.
+    expect(placeholders()).not.toContain("DDNSForm.KeepSavedValue")
+    expect(placeholders()).toContain(webhookURLExample)
+    expect(placeholders()).toContain(webhookRequestBodyExample)
     cleanup()
     await openCard(savedProfile)
-    expect(screen.getByText("DDNSForm.CredentialSecretKeepHint")).toBeTruthy()
+    // Credential 2, webhook URL, request headers and request body.
+    expect(placeholders().filter((p) => p === "DDNSForm.KeepSavedValue")).toHaveLength(4)
+    expect(placeholders()).not.toContain(webhookURLExample)
+    expect(placeholders()).not.toContain(webhookRequestBodyExample)
+    // No extra line under a field.
+    expect(screen.queryByText("DDNSForm.KeepSavedValue")).toBeNull()
 })

@@ -134,7 +134,7 @@
         "SelectRequestType": "Select a request type",
         "CredentialIDHint": "tencentcloud: the SecretId. Not used by cloudflare or he. In webhook templates, use #access_id#.",
         "CredentialSecretHint": "cloudflare: the API token; tencentcloud: the SecretKey; he: the DDNS key of the record. In webhook templates, use #access_secret#.",
-        "CredentialSecretKeepHint": "The saved value is not shown. Leave empty to keep it.",
+        "KeepSavedValue": "The saved value is not shown. Leave empty to keep it",
         "MaxRetriesHint": "How many times to try updating each record of each domain before giving up. 1 to 10, default 3.",
         "WebhookURLHint": "Placeholders are only replaced in the values of query parameters, not in parameter names or elsewhere in the URL, and the values are URL-encoded.",
         "WebhookURLExample": "Example: {{url}}",

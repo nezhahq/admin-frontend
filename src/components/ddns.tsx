@@ -124,6 +124,9 @@ type DDNSFormData = z.output<typeof ddnsFormSchema>
 
 export const DDNSCard: React.FC<DDNSCardProps> = ({ data, providers, mutate }) => {
     const { t } = useTranslation()
+    // The dashboard does not send these four saved values back, and leaving
+    // them empty on edit keeps them. Say so in the empty field itself.
+    const keepHint = t("DDNSForm.KeepSavedValue")
     // 表单要显示的值。打开编辑弹窗时会用它重置表单（见 handleOpenChange）。
     const formValuesOf = (source: typeof data) =>
         source
@@ -311,13 +314,11 @@ export const DDNSCard: React.FC<DDNSCardProps> = ({ data, providers, mutate }) =
                                                 </FieldHelp>
                                             </div>
                                             <FormControl>
-                                                <Input placeholder="Token Secret" {...field} />
+                                                <Input
+                                                    placeholder={data ? keepHint : "Token Secret"}
+                                                    {...field}
+                                                />
                                             </FormControl>
-                                            {data && (
-                                                <FormDescription>
-                                                    {t("DDNSForm.CredentialSecretKeepHint")}
-                                                </FormDescription>
-                                            )}
                                             <FormMessage />
                                         </FormItem>
                                     )}
@@ -378,7 +379,12 @@ export const DDNSCard: React.FC<DDNSCardProps> = ({ data, providers, mutate }) =
                                                 </FieldHelp>
                                             </div>
                                             <FormControl>
-                                                <Input placeholder={webhookURLExample} {...field} />
+                                                <Input
+                                                    placeholder={
+                                                        data ? keepHint : webhookURLExample
+                                                    }
+                                                    {...field}
+                                                />
                                             </FormControl>
                                             <FormMessage />
                                         </FormItem>
@@ -466,7 +472,11 @@ export const DDNSCard: React.FC<DDNSCardProps> = ({ data, providers, mutate }) =
                                             <FormControl>
                                                 <Textarea
                                                     className="resize-y"
-                                                    placeholder='{"User-Agent":"Nezha-Agent"}'
+                                                    placeholder={
+                                                        data
+                                                            ? keepHint
+                                                            : '{"User-Agent":"Nezha-Agent"}'
+                                                    }
                                                     {...field}
                                                 />
                                             </FormControl>
@@ -493,7 +503,9 @@ export const DDNSCard: React.FC<DDNSCardProps> = ({ data, providers, mutate }) =
                                             <FormControl>
                                                 <Textarea
                                                     className="resize-y"
-                                                    placeholder={webhookRequestBodyExample}
+                                                    placeholder={
+                                                        data ? keepHint : webhookRequestBodyExample
+                                                    }
                                                     {...field}
                                                 />
                                             </FormControl>
