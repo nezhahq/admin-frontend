@@ -93,5 +93,7 @@ test.each([
         for (const p of placeholdersIn(text)) expect(PLACEHOLDERS).toContain(p)
     expect(texts.WebhookURLExample).toContain("{{url}}")
     expect(texts.ShowHelp).toContain("{{field}}")
+    // The field name must not run into the surrounding words.
+    expect(texts.ShowHelp).toMatch(/(\{\{field\}\}(\s|$))|([:：]\s*\{\{field\}\}$)/)
     expect(placeholdersIn(texts.PlaceholdersHint).sort()).toEqual([...PLACEHOLDERS].sort())
 })

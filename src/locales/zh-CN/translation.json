@@ -128,7 +128,7 @@
     "RequestType": "请求类型",
     "RequestBody": "请求体",
     "DDNSForm": {
-        "ShowHelp": "{{field}}说明",
+        "ShowHelp": "{{field}} 说明",
         "CredentialIDHint": "tencentcloud 填写 SecretId；cloudflare、he 不使用。Webhook 模板中可用 #access_id# 引用。",
         "CredentialSecretHint": "cloudflare 填写 API Token，tencentcloud 填写 SecretKey，he 填写该记录的 DDNS 密钥。Webhook 模板中可用 #access_secret# 引用。",
         "MaxRetriesHint": "每个域名的每类记录更新失败时最多尝试的次数，范围 1–10，默认 3。",

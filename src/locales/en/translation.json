@@ -114,7 +114,7 @@
     "Once": "Once",
     "Provider": "Provider",
     "Domains": "Domains",
-    "MaximumRetryAttempts": "Maximum time for retry attempts",
+    "MaximumRetryAttempts": "Maximum retry attempts",
     "Refresh": "Refresh",
     "CopyPath": "Copy path",
     "Goto": "Go to",

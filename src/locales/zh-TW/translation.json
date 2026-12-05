@@ -120,7 +120,7 @@
     "RequestType": "請求類型",
     "RequestBody": "請求體",
     "DDNSForm": {
-        "ShowHelp": "{{field}}說明",
+        "ShowHelp": "{{field}} 說明",
         "CredentialIDHint": "tencentcloud 填寫 SecretId；cloudflare、he 不使用。Webhook 範本中可用 #access_id# 引用。",
         "CredentialSecretHint": "cloudflare 填寫 API Token，tencentcloud 填寫 SecretKey，he 填寫該記錄的 DDNS 金鑰。Webhook 範本中可用 #access_secret# 引用。",
         "MaxRetriesHint": "每個網域的每類記錄更新失敗時最多嘗試的次數，範圍 1–10，預設 3。",
