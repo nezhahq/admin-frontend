@@ -66,6 +66,10 @@ export interface DatabaseUsage {
     free_pages_size: number
     /** Free space on the database's file system; read it through knownDiskFree. */
     disk_free: number
+    /**
+     * Whether disk_free was measured: a full disk is also 0. Missing from
+     * dashboards that report an unknown free space as 0.
+     */
     disk_free_known?: boolean
     /** False with TSDB enabled or without the table: only the size is shown. */
     history_available: boolean
