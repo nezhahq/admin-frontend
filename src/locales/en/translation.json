@@ -611,6 +611,8 @@
             "Compact": "Compact database"
         },
         "Compact": {
+            "NoSpace": "Compaction needs about {{required}} of free disk space. {{free}} is available.",
+            "Incremental": "Online compaction reclaims free pages in batches without extra temporary disk space.",
             "Title": "Compact the database?",
             "NoDeletion": "Only the database file is compacted; no records are deleted.",
             "Run": "Compact",
@@ -659,7 +661,31 @@
             "Failed": "Cleanup failed",
             "PollFailed": "Cannot get the cleanup status: {{error}}. Still retrying; the cleanup continues on the dashboard.",
             "PollFailedOnline": "Compacting the database: the dashboard may not respond or may ask you to sign in again for a while. It recovers by itself when compaction ends.",
-            "PollFailedMaybeVacuuming": "The cleanup may have moved on to compaction: the dashboard may not respond or may ask you to sign in again for a while. It recovers by itself when compaction ends."
+            "PollFailedMaybeVacuuming": "The cleanup may have moved on to compaction: the dashboard may not respond or may ask you to sign in again for a while. It recovers by itself when compaction ends.",
+            "VacuumHintIncremental": "Compacting now reclaims free pages in place and needs no extra temporary disk space."
+        },
+        "AutoCleanup": {
+            "Title": "Automatic cleanup",
+            "Description": "When on, the dashboard runs a cleanup on a schedule (by default every day at 03:00) with the same rules as the manual cleanup above, keeping the given number of days. It does not compact the database; the freed space is reused by later writes.",
+            "Unavailable": "Service monitoring history is not stored in SQLite (for example, TSDB is enabled), so the automatic cleanup does not apply.",
+            "StatusOff": "Currently off: no history is deleted automatically.",
+            "StatusOn": "Currently on: history older than {{days}} days is deleted on a schedule (by default every day at 03:00).",
+            "StatusInactive": "Saved: keep {{days}} days, but it does not run while service monitoring history is not stored in SQLite. It would run again if the history were stored in SQLite again; turn it off to keep that from happening.",
+            "Enable": "Clean up automatically every day",
+            "Retention": "Keep history for",
+            "DaysUnit": "days",
+            "ShortRetention": "Keeping less than 30 days leaves only the last {{days}} days in the 30-day charts. The 7-day charts and the 30-day status bar are not affected.",
+            "Irreversible": "Deleted history cannot be recovered. With a lot of old history, run a manual cleanup with compaction first, then turn on the automatic cleanup.",
+            "Save": "Save",
+            "Saved": "Automatic cleanup saved; deletion starts at the next scheduled run",
+            "Disabled": "Automatic cleanup turned off",
+            "ConfirmTitle": "Turn on the automatic cleanup?",
+            "ConfirmDescription": "From the next scheduled run (by default every day at 03:00) on, per-server service history older than {{days}} days and the history of deleted services are deleted on that schedule. Nothing is deleted right away.",
+            "ConfirmRun": "Save",
+            "Running": "Automatic cleanup running: {{rows}} records deleted so far.",
+            "BlocksManual": "An automatic cleanup is running; a manual cleanup is possible after it ends.",
+            "Finished": "Automatic cleanup finished",
+            "Failed": "Automatic cleanup failed"
         },
         "Mode": {
             "Title": "Compaction",
@@ -675,7 +701,10 @@
             "NoneDetail": "Only the records are deleted; the file does not shrink.",
             "ReasonShort": "The database is small after the cleanup: compacting now takes {{online}}, so compacting now is recommended.",
             "ReasonLong": "Compacting now would stall the dashboard for {{online}} and may sign users out, so compacting while restarting is recommended (unavailable for {{restart}}).",
-            "ReasonRestartUnavailable": "Compacting now would stall the dashboard for {{online}} and may sign users out, but this dashboard cannot restart itself. Compact now at a quiet time, or do not compact."
+            "ReasonRestartUnavailable": "Compacting now would stall the dashboard for {{online}} and may sign users out, but this dashboard cannot restart itself. Compact now at a quiet time, or do not compact.",
+            "OnlineDetailIncremental": "After the cleanup, free pages are reclaimed in small batches: the database is not locked, no restart and no extra temporary disk space are needed.",
+            "ReasonIncremental": "The database reclaims space incrementally, so compacting now frees space in small batches without affecting the dashboard. Compacting now is recommended.",
+            "RestartNoSpace": "Unavailable: not enough disk space for a full compaction while restarting: about {{required}} is needed, {{free}} is free."
         },
         "Confirm": {
             "Title": "Clean up service monitoring history?",
@@ -693,7 +722,9 @@
             "OnlineImpactNoTime": "While compacting, the dashboard may stall or ask you to sign in again, and some monitoring data reported by agents is lost.",
             "RestartImpact": "The dashboard restarts and compacts the database while starting, unavailable for {{duration}}. Signed-in sessions and agents are disconnected and reconnect automatically.",
             "RestartImpactNoTime": "The dashboard restarts and compacts the database while starting, unavailable meanwhile. Signed-in sessions and agents are disconnected and reconnect automatically.",
-            "RestartRequirement": "This needs the dashboard to run under Docker or systemd with automatic restart. The dashboard can only detect the environment, not the restart policy: without automatic restart it has to be started by hand."
+            "RestartRequirement": "This needs the dashboard to run under Docker or systemd with automatic restart. The dashboard can only detect the environment, not the restart policy: without automatic restart it has to be started by hand.",
+            "ModeOnlineIncremental": "Reclaim free pages in small batches afterwards, without locking the database",
+            "OnlineImpactIncremental": "Free pages are reclaimed in small batches without locking the database; the dashboard and agent reports are not affected."
         },
         "Result": {
             "Succeeded": "Last cleanup deleted {{rows}} records and freed {{size}}.",
@@ -703,7 +734,10 @@
             "RestartDone": "The database was compacted while the dashboard restarted.",
             "CompactSucceeded": "The last compaction freed {{size}}.",
             "CompactFailed": "The last compaction failed; you can run it again.",
-            "CompactSkippedNoSpace": "The last compaction was skipped for lack of disk space; the database is unchanged. Free up space and run it again."
+            "CompactSkippedNoSpace": "The last compaction was skipped for lack of disk space; the database is unchanged. Free up space and run it again.",
+            "AutoSucceeded": "The last automatic cleanup deleted {{rows}} records.",
+            "AutoFailed": "The last automatic cleanup failed after deleting {{rows}} records. It runs again at the next scheduled time.",
+            "AutoNoCompaction": "The automatic cleanup does not compact the database: the freed space is reused by new data, and the weekly maintenance or a compaction shrinks the file."
         },
         "Error": {
             "Unauthorized": "Your sign-in could not be verified right now, possibly because the dashboard is busy compacting the database. Try again shortly; if it keeps happening, sign in again.",

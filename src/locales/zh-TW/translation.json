@@ -587,6 +587,8 @@
             "Compact": "壓縮資料庫"
         },
         "Compact": {
+            "NoSpace": "壓縮需要約 {{required}} 的磁碟空間，目前剩餘 {{free}}。",
+            "Incremental": "現場壓縮分批回收空閒頁，無需額外的暫存磁碟空間。",
             "Title": "確定壓縮資料庫？",
             "NoDeletion": "只壓縮資料庫檔案，不刪除任何記錄。",
             "Run": "壓縮",
@@ -635,7 +637,31 @@
             "Failed": "清理失敗",
             "PollFailed": "暫時無法取得清理狀態：{{error}}。仍在重試，清理會在面板上繼續進行。",
             "PollFailedOnline": "正在壓縮資料庫，面板可能暫時沒有回應或需要重新登入，完成後會自動恢復。",
-            "PollFailedMaybeVacuuming": "清理可能已進入壓縮階段，面板可能暫時沒有回應或需要重新登入，完成後會自動恢復。"
+            "PollFailedMaybeVacuuming": "清理可能已進入壓縮階段，面板可能暫時沒有回應或需要重新登入，完成後會自動恢復。",
+            "VacuumHintIncremental": "現場壓縮原地回收空閒頁，不需要額外的暫存磁碟空間。"
+        },
+        "AutoCleanup": {
+            "Title": "自動清理",
+            "Description": "開啟後，面板依排程（預設每天 03:00）以上方手動清理相同的規則自動清理，保留指定天數的歷史。自動清理不壓縮資料庫，空出的空間供後續寫入重複使用。",
+            "Unavailable": "服務監控歷史沒有存放在 SQLite 中（例如已啟用 TSDB），自動清理不適用。",
+            "StatusOff": "目前：已關閉，不會自動刪除任何歷史。",
+            "StatusOn": "目前：已開啟，依排程（預設每天 03:00）刪除早於 {{days}} 天的歷史。",
+            "StatusInactive": "已儲存：保留 {{days}} 天，但服務監控歷史不在 SQLite 中時不會執行。若歷史重新存入 SQLite，會依此設定恢復執行；不需要的話請關閉。",
+            "Enable": "每天自動清理",
+            "Retention": "保留天數",
+            "DaysUnit": "天",
+            "ShortRetention": "保留少於 30 天時，30 天圖表只顯示最近 {{days}} 天；7 天圖表和 30 天狀態條不受影響。",
+            "Irreversible": "刪除的歷史無法復原。歷史較多時，建議先在上方手動清理一次並壓縮，再開啟自動清理。",
+            "Save": "儲存",
+            "Saved": "已儲存自動清理設定，將從下一次排程執行開始刪除",
+            "Disabled": "已關閉自動清理",
+            "ConfirmTitle": "確定開啟自動清理？",
+            "ConfirmDescription": "從下一次排程執行（預設每天 03:00）起，依排程刪除早於 {{days}} 天的逐伺服器服務歷史，以及已刪除服務的歷史。儲存後不會立即刪除。",
+            "ConfirmRun": "儲存",
+            "Running": "正在自動清理：已刪除 {{rows}} 筆記錄。",
+            "BlocksManual": "自動清理正在執行，結束後才能手動清理。",
+            "Finished": "自動清理完成",
+            "Failed": "自動清理失敗"
         },
         "Mode": {
             "Title": "壓縮方式",
@@ -651,7 +677,10 @@
             "NoneDetail": "只刪除記錄，檔案大小不變。",
             "ReasonShort": "清理後資料庫較小，現場壓縮預計{{online}}，建議現場壓縮。",
             "ReasonLong": "現場壓縮預計會讓後台卡頓{{online}}，還可能需要重新登入，建議重新啟動面板時壓縮（預計{{restart}}無法使用）。",
-            "ReasonRestartUnavailable": "現場壓縮預計會讓後台卡頓{{online}}，還可能需要重新登入，但目前環境無法自動重新啟動面板。建議在空閒時段現場壓縮，或者不壓縮。"
+            "ReasonRestartUnavailable": "現場壓縮預計會讓後台卡頓{{online}}，還可能需要重新登入，但目前環境無法自動重新啟動面板。建議在空閒時段現場壓縮，或者不壓縮。",
+            "OnlineDetailIncremental": "清理後分批增量回收空閒頁，不鎖定資料庫、無需重新啟動，也不需要額外的暫存磁碟空間。",
+            "ReasonIncremental": "資料庫已啟用增量回收，現場壓縮會分批釋放空間，不影響面板使用，建議現場壓縮。",
+            "RestartNoSpace": "不可用：磁碟空間不足，重新啟動時整庫壓縮需要約 {{required}}，目前剩餘 {{free}}。"
         },
         "Confirm": {
             "Title": "確定清理服務監控歷史？",
@@ -669,7 +698,9 @@
             "OnlineImpactNoTime": "現場壓縮期間後台可能卡頓、需要重新登入，agent 回報的監控資料會遺失一部分。",
             "RestartImpact": "面板會重新啟動並在啟動時壓縮資料庫，預計{{duration}}無法使用；線上工作階段和 agent 連線會中斷，之後自動重新連線。",
             "RestartImpactNoTime": "面板會重新啟動並在啟動時壓縮資料庫，期間無法使用；線上工作階段和 agent 連線會中斷，之後自動重新連線。",
-            "RestartRequirement": "需要面板由 Docker 或 systemd 託管並設定了自動重新啟動。面板只能識別執行環境，無法確認重新啟動策略；沒有設定自動重新啟動時，面板結束後需要手動啟動。"
+            "RestartRequirement": "需要面板由 Docker 或 systemd 託管並設定了自動重新啟動。面板只能識別執行環境，無法確認重新啟動策略；沒有設定自動重新啟動時，面板結束後需要手動啟動。",
+            "ModeOnlineIncremental": "清理後分批增量回收空閒頁，不鎖定資料庫",
+            "OnlineImpactIncremental": "空閒頁分批增量回收，不會鎖定資料庫，面板和 agent 上報不受影響。"
         },
         "Result": {
             "Succeeded": "上次清理刪除了 {{rows}} 筆記錄，釋放了 {{size}}。",
@@ -679,7 +710,10 @@
             "RestartDone": "已在面板重新啟動時壓縮資料庫。",
             "CompactSucceeded": "上次壓縮釋放了 {{size}}。",
             "CompactFailed": "上次壓縮失敗，可以重新執行。",
-            "CompactSkippedNoSpace": "上次壓縮因磁碟空間不足而略過，資料庫沒有變化。請騰出空間後重新執行。"
+            "CompactSkippedNoSpace": "上次壓縮因磁碟空間不足而略過，資料庫沒有變化。請騰出空間後重新執行。",
+            "AutoSucceeded": "上次自動清理刪除了 {{rows}} 筆記錄。",
+            "AutoFailed": "上次自動清理在刪除 {{rows}} 筆記錄後失敗，會在下一次排程時重新執行。",
+            "AutoNoCompaction": "自動清理不壓縮資料庫：空出的空間由之後寫入的資料重複使用，檔案由每週維護或壓縮來縮小。"
         },
         "Error": {
             "Unauthorized": "暫時無法驗證登入狀態，面板可能正在壓縮資料庫。請稍後重試；如果一直出現，請重新登入。",

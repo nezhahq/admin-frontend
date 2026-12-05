@@ -1,7 +1,7 @@
 import { FetcherError } from "@/api/api"
 import type { DatabaseCleanupJob, DatabaseUsage } from "@/api/database"
 import DatabasePage from "@/routes/database"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     swr: vi.fn(),
     start: vi.fn(),
     compact: vi.fn(),
+    retention: vi.fn(),
     get: vi.fn(),
     cache: new Map<string, { data?: unknown }>(),
     success: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock("@/api/database", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/api/database")>()),
     startHistoryCleanup: mocks.start,
     startCompaction: mocks.compact,
+    setHistoryRetention: mocks.retention,
     getDatabaseUsage: mocks.get,
 }))
 
@@ -67,6 +69,8 @@ function makeUsage(over: Partial<DatabaseUsage> = {}): DatabaseUsage {
 let usage: { data?: DatabaseUsage; error?: Error }
 let deletableRows: (days: number) => number
 let diskFree: number
+let requiredSize: number
+let incrementalDb: boolean | undefined
 let restartAvailable: boolean | undefined
 let estimateExtra: Record<string, unknown>
 let vacuumRecommended: boolean | undefined
@@ -78,6 +82,8 @@ beforeEach(() => {
     usage = { data: makeUsage() }
     deletableRows = (days) => (days >= 180 ? 0 : Math.round(900_000 / days) * 30)
     diskFree = 8 * 1024 * 1024 * 1024
+    requiredSize = 400 * 1024 * 1024
+    incrementalDb = undefined
     restartAvailable = undefined
     estimateExtra = {}
     vacuumRecommended = undefined
@@ -92,12 +98,13 @@ beforeEach(() => {
                     disk_free: diskFree,
                     restart_available: restartAvailable,
                     vacuum_recommended: vacuumRecommended,
+                    incremental_vacuum: incrementalDb,
                     estimate: {
                         ...estimateExtra,
                         retention_days: days,
                         deletable_rows: rows,
                         estimated_free_size: rows * 230,
-                        vacuum_required_size: 400 * 1024 * 1024,
+                        vacuum_required_size: requiredSize,
                         approximate: false,
                     },
                 }),
@@ -870,4 +877,579 @@ test("a cleanup that skipped its compaction still reports the deletion", () => {
     const result = screen.getByTestId("database-job-result")
     expect(result.textContent).toContain("Database.Result.Succeeded")
     expect(result.textContent).toContain("Database.Result.VacuumNoSpace")
+})
+
+const incrementalEstimate = {
+    online_vacuum_seconds: 0,
+    restart_downtime_seconds: 18,
+    recommended_vacuum_mode: "online",
+    recommendation_reason: "incremental",
+}
+
+test("an incremental database recommends compacting now without a lock or temporary space", async () => {
+    restartAvailable = true
+    estimateExtra = incrementalEstimate
+    requiredSize = 0
+    incrementalDb = true
+    usage = { data: makeUsage({ incremental_vacuum: true, restart_available: true }) }
+    mocks.start.mockResolvedValue(makeJob({ state: "deleting", vacuum: true }))
+    renderPage()
+    expect((screen.getByDisplayValue("online") as HTMLInputElement).checked).toBe(true)
+    const modes = screen.getByTestId("database-vacuum-mode").textContent ?? ""
+    expect(modes).toContain("Database.Mode.OnlineDetailIncremental")
+    // no "the dashboard stalls" text, and restarting is not the recommendation
+    expect(modes).not.toContain("Database.Mode.OnlineDetail ")
+    expect(modes).not.toContain("Database.Mode.OnlineDetailNoTime")
+    expect(screen.getAllByText("Database.Mode.Recommended")).toHaveLength(1)
+    expect(screen.getByDisplayValue("online").closest("label")?.textContent).toContain(
+        "Database.Mode.Recommended",
+    )
+    expect(screen.getByTestId("database-vacuum-recommendation").textContent).toBe(
+        "Database.Mode.ReasonIncremental",
+    )
+    expect(screen.getByTestId("database-vacuum-hint").textContent).toBe(
+        "Database.Cleanup.VacuumHintIncremental",
+    )
+
+    // restarting still rewrites the whole file: database (300 MiB) + size after (300 MiB)
+    fireEvent.click(screen.getByDisplayValue("restart"))
+    expect(screen.getByTestId("database-vacuum-hint").textContent).toContain(
+        'Database.Cleanup.VacuumHint {"required":"600',
+    )
+    fireEvent.click(screen.getByDisplayValue("online"))
+
+    fireEvent.click(screen.getByText("Database.Cleanup.Run"))
+    expect(screen.getByTestId("database-confirm-mode").textContent).toBe(
+        "Database.Confirm.ModeOnlineIncremental",
+    )
+    fireEvent.click(screen.getByText("Database.Confirm.Next"))
+    expect(screen.getByTestId("database-confirm-impact").textContent).toBe(
+        "Database.Confirm.OnlineImpactIncremental",
+    )
+    fireEvent.click(screen.getByText("Database.Confirm.Run"))
+    await waitFor(() => expect(mocks.start).toHaveBeenCalledWith(30, "online"))
+})
+
+test("an older dashboard without the setting shows no automatic cleanup", () => {
+    renderPage()
+    expect(screen.queryByTestId("database-auto-cleanup")).toBeNull()
+})
+
+test("turning on the automatic cleanup saves only after a confirmation", async () => {
+    usage = { data: makeUsage({ auto_retention_days: 0 }) }
+    mocks.retention.mockResolvedValue({ retention_days: 30 })
+    renderPage()
+    expect(screen.getByTestId("database-auto-status").textContent).toBe(
+        "Database.AutoCleanup.StatusOff",
+    )
+    const save = () => screen.getByText("Database.AutoCleanup.Save") as HTMLButtonElement
+    // nothing changed yet
+    expect(save().disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole("switch"))
+    const days = screen.getByLabelText("Database.AutoCleanup.Retention") as HTMLInputElement
+    expect(days.value).toBe("30")
+    expect(save().disabled).toBe(false)
+    fireEvent.click(save())
+    expect(screen.getByTestId("database-auto-confirm").textContent).toContain(
+        'Database.AutoCleanup.ConfirmDescription {"days":30}',
+    )
+    expect(mocks.retention).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByText("Database.AutoCleanup.ConfirmRun"))
+    await waitFor(() => expect(mocks.retention).toHaveBeenCalledWith(30))
+    await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Database.AutoCleanup.Saved"))
+    expect(usageMutate).toHaveBeenCalled()
+})
+
+test("cancelling the confirmation saves nothing", () => {
+    usage = { data: makeUsage({ auto_retention_days: 0 }) }
+    renderPage()
+    fireEvent.click(screen.getByRole("switch"))
+    fireEvent.click(screen.getByText("Database.AutoCleanup.Save"))
+    fireEvent.click(screen.getByText("Cancel"))
+    expect(mocks.retention).not.toHaveBeenCalled()
+})
+
+test("turning the automatic cleanup off saves at once with 0", async () => {
+    usage = { data: makeUsage({ auto_retention_days: 30 }) }
+    mocks.retention.mockResolvedValue({ retention_days: 0 })
+    renderPage()
+    expect(screen.getByTestId("database-auto-status").textContent).toBe(
+        'Database.AutoCleanup.StatusOn {"days":30}',
+    )
+    expect((screen.getByRole("switch") as HTMLButtonElement).getAttribute("aria-checked")).toBe(
+        "true",
+    )
+    fireEvent.click(screen.getByRole("switch"))
+    fireEvent.click(screen.getByText("Database.AutoCleanup.Save"))
+    expect(screen.queryByTestId("database-auto-confirm")).toBeNull()
+    await waitFor(() => expect(mocks.retention).toHaveBeenCalledWith(0))
+    await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Database.AutoCleanup.Disabled"))
+})
+
+test("automatic days outside 7-3650 cannot be saved; below 30 days warn about the charts", () => {
+    usage = { data: makeUsage({ auto_retention_days: 0 }) }
+    renderPage()
+    fireEvent.click(screen.getByRole("switch"))
+    const days = screen.getByLabelText("Database.AutoCleanup.Retention")
+    const save = () => screen.getByText("Database.AutoCleanup.Save") as HTMLButtonElement
+
+    fireEvent.change(days, { target: { value: "6" } })
+    expect(save().disabled).toBe(true)
+    expect(screen.getByRole("alert").textContent).toBe(
+        'Database.Cleanup.InvalidDays {"min":7,"max":3650}',
+    )
+    fireEvent.change(days, { target: { value: "3651" } })
+    expect(save().disabled).toBe(true)
+
+    fireEvent.change(days, { target: { value: "7" } })
+    expect(save().disabled).toBe(false)
+    expect(screen.getByTestId("database-auto-short-retention").textContent).toBe(
+        'Database.AutoCleanup.ShortRetention {"days":7}',
+    )
+    fireEvent.change(days, { target: { value: "30" } })
+    expect(screen.queryByTestId("database-auto-short-retention")).toBeNull()
+})
+
+test("an unchanged retention cannot be saved again", () => {
+    usage = { data: makeUsage({ auto_retention_days: 90 }) }
+    renderPage()
+    const days = screen.getByLabelText("Database.AutoCleanup.Retention")
+    const save = () => screen.getByText("Database.AutoCleanup.Save") as HTMLButtonElement
+    expect((days as HTMLInputElement).value).toBe("90")
+    expect(save().disabled).toBe(true)
+    fireEvent.change(days, { target: { value: "60" } })
+    expect(save().disabled).toBe(false)
+})
+
+test("a failed save shows the server's message as is", async () => {
+    usage = { data: makeUsage({ auto_retention_days: 0 }) }
+    mocks.retention.mockRejectedValue(new Error("example localized error"))
+    renderPage()
+    fireEvent.click(screen.getByRole("switch"))
+    fireEvent.click(screen.getByText("Database.AutoCleanup.Save"))
+    fireEvent.click(screen.getByText("Database.AutoCleanup.ConfirmRun"))
+    await waitFor(() =>
+        expect(mocks.error).toHaveBeenCalledWith("Error", {
+            description: "example localized error",
+        }),
+    )
+    expect(mocks.success).not.toHaveBeenCalled()
+})
+
+test("without SQLite history the automatic cleanup is shown disabled", () => {
+    usage = {
+        data: makeUsage({ history_available: false, history_rows: 0, auto_retention_days: 0 }),
+    }
+    renderPage()
+    expect(screen.getByTestId("database-auto-unavailable")).toBeTruthy()
+    expect((screen.getByRole("switch") as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByTestId("database-cleanup")).toBeNull()
+})
+
+test("without SQLite history a saved automatic cleanup is shown as inactive and can only be turned off", async () => {
+    usage = {
+        data: makeUsage({ history_available: false, history_rows: 0, auto_retention_days: 90 }),
+    }
+    mocks.retention.mockResolvedValue({ retention_days: 0 })
+    renderPage()
+    expect(screen.getByTestId("database-auto-unavailable")).toBeTruthy()
+    expect(screen.getByTestId("database-auto-status").textContent).toBe(
+        'Database.AutoCleanup.StatusInactive {"days":90}',
+    )
+    const sw = screen.getByRole("switch") as HTMLButtonElement
+    expect(sw.getAttribute("aria-checked")).toBe("true")
+    expect(sw.disabled).toBe(false)
+    // The days cannot be changed, so nothing but turning it off can be saved.
+    const days = screen.getByLabelText("Database.AutoCleanup.Retention") as HTMLInputElement
+    expect(days.disabled).toBe(true)
+    expect((screen.getByText("Database.AutoCleanup.Save") as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.click(sw)
+    fireEvent.click(screen.getByText("Database.AutoCleanup.Save"))
+    expect(screen.queryByTestId("database-auto-confirm")).toBeNull()
+    await waitFor(() => expect(mocks.retention).toHaveBeenCalledWith(0))
+    await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Database.AutoCleanup.Disabled"))
+})
+
+test("without SQLite history switching back on after turning off saves nothing", () => {
+    usage = {
+        data: makeUsage({ history_available: false, history_rows: 0, auto_retention_days: 90 }),
+    }
+    renderPage()
+    const sw = screen.getByRole("switch")
+    fireEvent.click(sw)
+    fireEvent.click(sw)
+    const save = screen.getByText("Database.AutoCleanup.Save") as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.click(save)
+    expect(mocks.retention).not.toHaveBeenCalled()
+})
+
+function rerenderPage(view: ReturnType<typeof renderPage>) {
+    view.rerender(
+        <MemoryRouter>
+            <DatabasePage />
+        </MemoryRouter>,
+    )
+}
+
+test("a non-zero draft cannot be saved once the history leaves SQLite; turning off still can", async () => {
+    usage = { data: makeUsage({ auto_retention_days: 90 }) }
+    mocks.retention.mockResolvedValue({ retention_days: 0 })
+    const view = renderPage()
+    fireEvent.change(screen.getByLabelText("Database.AutoCleanup.Retention"), {
+        target: { value: "120" },
+    })
+    const save = () => screen.getByText("Database.AutoCleanup.Save") as HTMLButtonElement
+    expect(save().disabled).toBe(false)
+
+    // A refresh reports that the history is no longer stored in SQLite.
+    usage = {
+        data: makeUsage({ history_available: false, history_rows: 0, auto_retention_days: 90 }),
+    }
+    rerenderPage(view)
+    expect(screen.getByTestId("database-auto-status").textContent).toBe(
+        'Database.AutoCleanup.StatusInactive {"days":90}',
+    )
+    expect(save().disabled).toBe(true)
+    fireEvent.click(save())
+    expect(screen.queryByTestId("database-auto-confirm")).toBeNull()
+    expect(mocks.retention).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("switch"))
+    expect(save().disabled).toBe(false)
+    fireEvent.click(save())
+    await waitFor(() => expect(mocks.retention).toHaveBeenCalledWith(0))
+    expect(mocks.retention).toHaveBeenCalledTimes(1)
+})
+
+test("an open confirmation for a non-zero retention closes when the history leaves SQLite", () => {
+    usage = { data: makeUsage({ auto_retention_days: 90 }) }
+    const view = renderPage()
+    fireEvent.change(screen.getByLabelText("Database.AutoCleanup.Retention"), {
+        target: { value: "120" },
+    })
+    fireEvent.click(screen.getByText("Database.AutoCleanup.Save"))
+    expect(screen.getByTestId("database-auto-confirm")).toBeTruthy()
+
+    usage = {
+        data: makeUsage({ history_available: false, history_rows: 0, auto_retention_days: 90 }),
+    }
+    rerenderPage(view)
+    expect(screen.queryByTestId("database-auto-confirm")).toBeNull()
+    expect(screen.queryByText("Database.AutoCleanup.ConfirmRun")).toBeNull()
+    expect(mocks.retention).not.toHaveBeenCalled()
+})
+
+test("a draft turned on from off cannot be saved once the history leaves SQLite", () => {
+    usage = { data: makeUsage({ auto_retention_days: 0 }) }
+    const view = renderPage()
+    fireEvent.click(screen.getByRole("switch"))
+    fireEvent.click(screen.getByText("Database.AutoCleanup.Save"))
+    expect(screen.getByTestId("database-auto-confirm")).toBeTruthy()
+
+    usage = {
+        data: makeUsage({ history_available: false, history_rows: 0, auto_retention_days: 0 }),
+    }
+    rerenderPage(view)
+    expect(screen.queryByTestId("database-auto-confirm")).toBeNull()
+    expect((screen.getByText("Database.AutoCleanup.Save") as HTMLButtonElement).disabled).toBe(true)
+    expect(mocks.retention).not.toHaveBeenCalled()
+})
+
+test("a manual result and a separate automatic result are shown apart", () => {
+    usage = {
+        data: makeUsage({
+            auto_retention_days: 30,
+            job: makeJob({
+                state: "succeeded",
+                retention_days: 30,
+                vacuum: true,
+                vacuum_mode: "online",
+                deleted_rows: 4000,
+                freed_size: 1024 * 1024,
+                trigger: "manual",
+                started_at: "2026-05-01T10:00:00Z",
+                finished_at: "2026-05-01T10:01:00Z",
+            }),
+            auto_job: makeJob({
+                state: "failed",
+                retention_days: 30,
+                vacuum_mode: "none",
+                vacuum_skipped: "not_requested",
+                deleted_rows: 12,
+                trigger: "auto",
+                started_at: "2026-05-02T03:00:00Z",
+                finished_at: "2026-05-02T03:00:05Z",
+                error: "deleted 12 rows, but the cleanup failed; see the dashboard log for details",
+            }),
+        }),
+    }
+    renderPage()
+    const results = screen.getAllByTestId("database-job-result").map((r) => r.textContent ?? "")
+    expect(results).toHaveLength(2)
+    expect(
+        within(screen.getByTestId("database-cleanup")).getByTestId("database-job-result")
+            .textContent,
+    ).toContain("Database.Result.Succeeded")
+    expect(
+        within(screen.getByTestId("database-auto-cleanup")).getByTestId("database-job-result")
+            .textContent,
+    ).toContain("Database.Result.AutoFailed")
+})
+
+test("an idle auto_job without a trigger shows no automatic result and keeps the manual one", () => {
+    usage = {
+        data: makeUsage({
+            auto_retention_days: 30,
+            job: makeJob({
+                state: "succeeded",
+                retention_days: 30,
+                deleted_rows: 10,
+                trigger: "manual",
+                started_at: "2026-05-01T10:00:00Z",
+            }),
+            auto_job: makeJob(),
+        }),
+    }
+    renderPage()
+    expect(
+        within(screen.getByTestId("database-auto-cleanup")).queryByTestId("database-job-result"),
+    ).toBeNull()
+    expect(screen.queryByTestId("database-auto-running")).toBeNull()
+    expect(screen.queryByTestId("database-auto-blocking")).toBeNull()
+    expect(
+        within(screen.getByTestId("database-cleanup")).getByTestId("database-job-result"),
+    ).toBeTruthy()
+})
+
+test("a running separate automatic cleanup blocks the manual cleanup", () => {
+    usage = {
+        data: makeUsage({
+            auto_retention_days: 30,
+            job: makeJob({ state: "succeeded", compact_only: true, freed_size: 2048 }),
+            auto_job: makeJob({
+                state: "deleting",
+                trigger: "auto",
+                deleted_rows: 3000,
+                started_at: "2026-05-02T03:00:00Z",
+            }),
+        }),
+    }
+    renderPage()
+    expect(screen.getByTestId("database-auto-blocking")).toBeTruthy()
+    expect(screen.getByTestId("database-auto-running").textContent).toContain("3,000")
+    expect((screen.getByText("Database.Cleanup.Run") as HTMLButtonElement).disabled).toBe(true)
+})
+
+test("a running automatic cleanup is shown and blocks the manual one", () => {
+    usage = {
+        data: makeUsage({
+            auto_retention_days: 30,
+            job: makeJob({
+                state: "deleting",
+                trigger: "auto",
+                retention_days: 30,
+                vacuum_mode: "none",
+                vacuum_skipped: "not_requested",
+                deleted_rows: 25000,
+                started_at: "2026-01-01T03:00:00Z",
+            }),
+        }),
+    }
+    renderPage()
+    expect(screen.getByTestId("database-auto-running").textContent).toBe(
+        'Database.AutoCleanup.Running {"rows":"25,000"}',
+    )
+    expect(screen.getByTestId("database-auto-blocking")).toBeTruthy()
+    // the manual form keeps its own mode instead of the automatic job's "none"
+    expect((screen.getByDisplayValue("none") as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByText("Database.Cleanup.Deleting") as HTMLButtonElement).disabled).toBe(true)
+})
+
+test("the last automatic cleanup is reported in its own card, not as a manual one", () => {
+    usage = {
+        data: makeUsage({
+            auto_retention_days: 30,
+            job: makeJob({
+                state: "succeeded",
+                trigger: "auto",
+                retention_days: 30,
+                vacuum_mode: "none",
+                vacuum_skipped: "not_requested",
+                deleted_rows: 1200,
+                started_at: "2026-01-01T03:00:00Z",
+                finished_at: "2026-01-01T03:05:00Z",
+            }),
+        }),
+    }
+    renderPage()
+    const result = screen.getByTestId("database-job-result")
+    expect(screen.getByTestId("database-auto-cleanup").contains(result)).toBe(true)
+    expect(result.textContent).toContain('Database.Result.AutoSucceeded {"rows":"1,200"}')
+    expect(result.textContent).toContain("Database.Result.AutoNoCompaction")
+    expect(result.textContent).not.toContain("Database.Result.VacuumNotRequested")
+    expect(screen.queryByTestId("database-auto-running")).toBeNull()
+})
+
+test("low disk space on an incremental database blocks restarting but keeps the online reclaim", async () => {
+    restartAvailable = true
+    estimateExtra = { ...incrementalEstimate, size_after: 200 * 1024 * 1024 }
+    requiredSize = 0
+    incrementalDb = true
+    // enough for nothing but the in-place reclaim: a restart needs 300 + 200 MiB
+    diskFree = 100 * 1024 * 1024
+    usage = { data: makeUsage({ incremental_vacuum: true, restart_available: true }) }
+    mocks.start.mockResolvedValue(makeJob({ state: "deleting", vacuum: true }))
+    renderPage()
+    const online = screen.getByDisplayValue("online") as HTMLInputElement
+    const restart = screen.getByDisplayValue("restart") as HTMLInputElement
+    expect(online.disabled).toBe(false)
+    expect(online.checked).toBe(true)
+    expect(restart.disabled).toBe(true)
+    expect(restart.closest("label")?.textContent).toContain(
+        'Database.Mode.RestartNoSpace {"required":"500',
+    )
+    expect(screen.getByTestId("database-vacuum-hint").textContent).toBe(
+        "Database.Cleanup.VacuumHintIncremental",
+    )
+    // picking the disabled restart has no effect
+    fireEvent.click(restart)
+    expect(online.checked).toBe(true)
+
+    fireEvent.click(screen.getByText("Database.Cleanup.Run"))
+    fireEvent.click(screen.getByText("Database.Confirm.Next"))
+    fireEvent.click(screen.getByText("Database.Confirm.Run"))
+    await waitFor(() => expect(mocks.start).toHaveBeenCalledWith(30, "online"))
+})
+
+test("a restart recommendation falls back to the online reclaim when the disk is too small for it", () => {
+    restartAvailable = true
+    estimateExtra = {
+        ...incrementalEstimate,
+        recommended_vacuum_mode: "restart",
+        recommendation_reason: "long",
+    }
+    requiredSize = 0
+    incrementalDb = true
+    diskFree = 100 * 1024 * 1024
+    renderPage()
+    expect((screen.getByDisplayValue("online") as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByDisplayValue("restart") as HTMLInputElement).disabled).toBe(true)
+})
+
+test("low disk space on a non-incremental database still blocks both compactions", () => {
+    restartAvailable = true
+    estimateExtra = { recommended_vacuum_mode: "restart", recommendation_reason: "long" }
+    diskFree = 100 * 1024 * 1024
+    renderPage()
+    expect((screen.getByDisplayValue("online") as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByDisplayValue("restart") as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByDisplayValue("none") as HTMLInputElement).checked).toBe(true)
+    expect(screen.getByTestId("database-vacuum-hint").textContent).toContain(
+        "Database.Cleanup.VacuumNoSpace",
+    )
+    // the shared notice explains it; the restart option keeps its usual text
+    expect(screen.getByTestId("database-vacuum-mode").textContent).not.toContain(
+        "Database.Mode.RestartNoSpace",
+    )
+})
+
+test("a measured full disk disables the compaction button and explains the required space", () => {
+    usage = {
+        data: makeUsage({
+            vacuum_recommended: true,
+            compact_available: true,
+            restart_available: true,
+            disk_free_known: true,
+            disk_free: 0,
+        }),
+    }
+    renderPage()
+    expect(
+        screen.getByRole<HTMLButtonElement>("button", {
+            name: "Database.VacuumRecommended.Compact",
+        }).disabled,
+    ).toBe(true)
+    const notice = screen.getByTestId("database-vacuum-recommended")
+    expect(notice.textContent).toContain('Database.Compact.NoSpace {"required":')
+    expect(notice.textContent).toMatch(/"free":"0\s*B/)
+    expect(notice.textContent).not.toContain("Database.VacuumRecommended.CompactRestart")
+    expect(mocks.compact).not.toHaveBeenCalled()
+})
+
+test.each([
+    { label: "unknown disk space", disk: { disk_free: 0, disk_free_known: false } },
+    { label: "an old dashboard without disk_free_known", disk: { disk_free: 0 } },
+])("$label keeps compaction available", ({ disk }) => {
+    usage = {
+        data: makeUsage({
+            vacuum_recommended: true,
+            compact_available: true,
+            restart_available: true,
+            ...disk,
+        }),
+    }
+    renderPage()
+    const open = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Database.VacuumRecommended.Compact",
+    })
+    expect(open.disabled).toBe(false)
+    expect(screen.getByTestId("database-usage").textContent).toContain("Database.Unknown")
+    fireEvent.click(open)
+    expect(
+        screen.getByRole<HTMLInputElement>("radio", { name: /^Database.Mode.restart/ }).disabled,
+    ).toBe(false)
+    expect(screen.queryByText(/^Database.Compact.NoSpace/)).toBeNull()
+})
+
+test("incremental online compaction remains available when a full restart compaction will not fit", () => {
+    usage = {
+        data: makeUsage({
+            vacuum_recommended: true,
+            compact_available: true,
+            restart_available: true,
+            incremental_vacuum: true,
+            disk_free_known: true,
+            disk_free: 0,
+        }),
+    }
+    renderPage()
+    fireEvent.click(screen.getByRole("button", { name: "Database.VacuumRecommended.Compact" }))
+    const online = screen.getByRole<HTMLInputElement>("radio", { name: /^Database.Mode.online/ })
+    const restart = screen.getByRole<HTMLInputElement>("radio", { name: /^Database.Mode.restart/ })
+    expect(online.checked).toBe(true)
+    expect(online.disabled).toBe(false)
+    expect(restart.disabled).toBe(true)
+    expect(restart.labels?.[0].textContent).toContain('Database.Compact.NoSpace {"required":')
+    expect(online.labels?.[0].textContent).toContain("Database.Compact.Incremental")
+})
+
+test("the open compaction dialog prevents submission when available space drops", () => {
+    const initial = makeUsage({
+        vacuum_recommended: true,
+        compact_available: true,
+        restart_available: true,
+        disk_free_known: true,
+    })
+    usage = { data: initial }
+    const { rerender } = renderPage()
+    fireEvent.click(screen.getByRole("button", { name: "Database.VacuumRecommended.Compact" }))
+    const submit = screen.getByRole<HTMLButtonElement>("button", { name: "Database.Compact.Run" })
+    expect(submit.disabled).toBe(false)
+
+    usage = { data: { ...initial, disk_free: 0 } }
+    rerender(
+        <MemoryRouter>
+            <DatabasePage />
+        </MemoryRouter>,
+    )
+    expect(submit.disabled).toBe(true)
+    const restart = screen.getByRole<HTMLInputElement>("radio", { name: /^Database.Mode.restart/ })
+    expect(restart.disabled).toBe(true)
+    expect(restart.labels?.[0].textContent).toContain('Database.Compact.NoSpace {"required":')
+    fireEvent.click(submit)
+    expect(mocks.compact).not.toHaveBeenCalled()
 })

@@ -205,6 +205,25 @@ test("a failed poll during an online compaction explains the stall at once", asy
     expect(screen.getByTestId("database-job-result")).toBeTruthy()
 })
 
+test("a failed poll during an incremental compaction is not explained as a lock", async () => {
+    mocks.get.mockResolvedValueOnce({
+        ...usage("vacuuming"),
+        incremental_vacuum: true,
+        job: { ...job("vacuuming"), vacuum: true, vacuum_mode: "online" },
+    })
+    renderPage()
+    await tick(0)
+    mocks.get.mockImplementation(locked)
+    await tick(2000)
+    // the incremental reclaim does not lock the database: no stall notice
+    expect(screen.queryByText("Database.Cleanup.PollFailedOnline")).toBeNull()
+    expect(screen.queryByText("Database.Cleanup.PollFailedMaybeVacuuming")).toBeNull()
+    await tick(2000)
+    await tick(2000)
+    // only repeated failures are reported, like for any other job
+    expect(screen.getByText("Database.Cleanup.PollFailed")).toBeTruthy()
+})
+
 const restartJob = (
     state: DatabaseCleanupJob["state"],
     over: Partial<DatabaseCleanupJob> = {},
@@ -493,4 +512,132 @@ test("an online cleanup followed by another job's result is not announced", asyn
     })
     await tick(2000)
     expect(toasts.success).not.toHaveBeenCalled()
+})
+
+test("an automatic cleanup watched to its end is announced as automatic", async () => {
+    const auto = (state: DatabaseCleanupJob["state"]) => ({
+        ...usage(state),
+        auto_retention_days: 30,
+        job: {
+            ...job(state),
+            trigger: "auto" as const,
+            vacuum_mode: "none" as const,
+            started_at: THIS_JOB,
+            ...(state === "succeeded"
+                ? { vacuum_skipped: "not_requested" as const, finished_at: "2000-01-02T00:05:00Z" }
+                : {}),
+        },
+    })
+    mocks.get.mockResolvedValueOnce(auto("deleting"))
+    renderPage()
+    await tick(0)
+    expect(screen.getByTestId("database-auto-running")).toBeTruthy()
+    mocks.get.mockResolvedValue(auto("succeeded"))
+    await tick(2000)
+    expect(toasts.success).toHaveBeenCalledWith("Database.AutoCleanup.Finished")
+    expect(screen.queryByTestId("database-auto-running")).toBeNull()
+})
+
+const autoUsage = (
+    state: DatabaseCleanupJob["state"],
+    over: Partial<DatabaseCleanupJob> = {},
+    retention = 30,
+) => ({
+    ...usage(state),
+    auto_retention_days: retention,
+    job: { ...job(state), ...over },
+})
+
+test("with the automatic cleanup on, an idle page notices a run that starts later", async () => {
+    mocks.get.mockResolvedValue(autoUsage("idle"))
+    renderPage()
+    await tick(0)
+    const idle = pollCalls()
+    expect(screen.queryByTestId("database-auto-running")).toBeNull()
+    expect(screen.queryByTestId("database-auto-blocking")).toBeNull()
+    // not at the fast job rhythm
+    await tick(2000)
+    expect(pollCalls()).toBe(idle)
+
+    const running = {
+        trigger: "auto" as const,
+        vacuum_mode: "none" as const,
+        started_at: THIS_JOB,
+        deleted_rows: 5000,
+    }
+    mocks.get.mockResolvedValue(autoUsage("deleting", running))
+    await tick(26000)
+    expect(pollCalls()).toBe(idle)
+    expect(screen.queryByTestId("database-auto-running")).toBeNull()
+    // the slow idle poll (30 s) picks up the run
+    await tick(4000)
+    expect(pollCalls()).toBeGreaterThan(idle)
+    expect(screen.getByTestId("database-auto-running")).toBeTruthy()
+    expect(screen.getByTestId("database-auto-blocking")).toBeTruthy()
+    expect((screen.getByText("Database.Cleanup.Deleting") as HTMLButtonElement).disabled).toBe(true)
+
+    // while it runs, the page polls at the job rhythm and sees it finish
+    mocks.get.mockResolvedValue(
+        autoUsage("succeeded", {
+            ...running,
+            vacuum_skipped: "not_requested",
+            finished_at: "2000-01-02T00:05:00Z",
+        }),
+    )
+    await tick(2000)
+    expect(toasts.success).toHaveBeenCalledWith("Database.AutoCleanup.Finished")
+    expect(screen.queryByTestId("database-auto-running")).toBeNull()
+    expect(screen.queryByTestId("database-auto-blocking")).toBeNull()
+    expect(screen.getByText("Database.Cleanup.Run")).toBeTruthy()
+})
+
+test("with the automatic cleanup off, an idle page does not poll", async () => {
+    mocks.get.mockResolvedValue(autoUsage("idle", {}, 0))
+    renderPage()
+    await tick(0)
+    const idle = pollCalls()
+    await tick(60000)
+    expect(pollCalls()).toBe(idle)
+})
+
+// Dashboards that keep the automatic cleanup apart (auto_job): job holds only
+// the manual jobs, and the two never overwrite each other.
+const separate = (
+    manual: DatabaseCleanupJob,
+    autoState: DatabaseCleanupJob["state"],
+    over: Partial<DatabaseCleanupJob> = {},
+): DatabaseUsage => ({
+    ...usage("idle"),
+    auto_retention_days: 30,
+    job: manual,
+    auto_job:
+        autoState === "idle"
+            ? job("idle")
+            : {
+                  ...job(autoState),
+                  trigger: "auto",
+                  vacuum_mode: "none",
+                  started_at: THIS_JOB,
+                  ...over,
+              },
+})
+
+test("a separate automatic cleanup is polled quickly, blocks the manual one and is announced", async () => {
+    mocks.get.mockResolvedValueOnce(separate(job("idle"), "deleting", { deleted_rows: 1200 }))
+    renderPage()
+    await tick(0)
+    expect(screen.getByTestId("database-auto-running")).toBeTruthy()
+    expect(screen.getByTestId("database-auto-blocking")).toBeTruthy()
+    const before = pollCalls()
+    mocks.get.mockResolvedValue(
+        separate(job("idle"), "succeeded", {
+            vacuum_skipped: "not_requested",
+            finished_at: "2000-01-02T00:05:00Z",
+        }),
+    )
+    await tick(2000)
+    expect(pollCalls()).toBeGreaterThan(before)
+    expect(toasts.success).toHaveBeenCalledWith("Database.AutoCleanup.Finished")
+    expect(screen.queryByTestId("database-auto-running")).toBeNull()
+    expect(screen.queryByTestId("database-auto-blocking")).toBeNull()
 })
