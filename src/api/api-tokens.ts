@@ -159,12 +159,22 @@ export const SCOPE_OPTIONS = [
     {
         value: "nezha:admin:*",
         label: "Admin: all (admin only)",
-        desc: "User / WAF / Setting / Online-user management",
+        desc: "User / WAF / Setting / Online-user management, database maintenance",
     },
     { value: "nezha:*", label: "Everything (admin only)", desc: "Full access to all resources" },
 ] as const
 
 export type Scope = (typeof SCOPE_OPTIONS)[number]["value"]
+
+/**
+ * Scopes that make a token act as an administrator (users, settings, WAF,
+ * database maintenance). Only administrators can issue them.
+ */
+export const HIGH_PRIVILEGE_SCOPES: readonly string[] = ["nezha:admin:*", "nezha:*"]
+
+export function isHighPrivilegeScope(scope: string): boolean {
+    return HIGH_PRIVILEGE_SCOPES.includes(scope)
+}
 
 export type ParseServerIDsResult =
     { ok: true; value: number[] | undefined } | { ok: false; error: string }

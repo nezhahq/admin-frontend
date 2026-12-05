@@ -373,7 +373,8 @@
     "FrontendManager": {
         "Remove": "刪除",
         "ConfirmRemove": "刪除「{{name}} · {{version}}」及其檔案？此操作無法復原，如需再次使用，請重新安裝。",
-        "Removed": "主題已刪除。"
+        "Removed": "主題已刪除。",
+        "ManageThemes": "在前端管理中切換或安裝主題"
     },
     "Backup": {
         "Tab": "備份",
@@ -666,5 +667,8 @@
             "Description": "面板重新啟動後會在啟動時壓縮資料庫，恢復後這裡會顯示結果。",
             "ResultMissing": "面板已經恢復，但沒有讀到本次清理的結果（結果檔案可能遺失）。刪除和壓縮可能已經完成，請查看上方的資料庫佔用。"
         }
-    }
+    },
+    "ApiTokenHighPrivilege": "高權限",
+    "ApiTokenHighPrivilegeSection": "高權限範圍",
+    "ApiTokenHighPrivilegeWarning": "此權杖將擁有管理員權限，可以管理使用者、系統設定、WAF 和資料庫維護。只交給完全信任的程式。"
 }

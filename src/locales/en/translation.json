@@ -349,7 +349,8 @@
         "Activate": "Activate",
         "Remove": "Delete",
         "ConfirmRemove": "Delete “{{name}} · {{version}}” and its files? This cannot be undone. To use it again, reinstall it.",
-        "Removed": "Frontend deleted."
+        "Removed": "Frontend deleted.",
+        "ManageThemes": "Change or install themes in Frontends"
     },
     "MCPOAuth": {
         "Title": "Authorize MCP access",
@@ -690,5 +691,8 @@
             "Description": "The dashboard restarts and compacts the database while starting. The result shows here when it is back.",
             "ResultMissing": "The dashboard is back, but the result of this cleanup could not be read (the result file may be lost). The deletion and compaction may have finished; check the database usage above."
         }
-    }
+    },
+    "ApiTokenHighPrivilege": "High privilege",
+    "ApiTokenHighPrivilegeSection": "High-privilege scopes",
+    "ApiTokenHighPrivilegeWarning": "This token will act as an administrator: it can manage users, system settings, the WAF and database maintenance. Only give it to programs you fully trust."
 }

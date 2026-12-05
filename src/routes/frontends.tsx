@@ -95,6 +95,10 @@ export default function FrontendsPage() {
     const selected = isAdminFrontend ? data?.admin_template : data?.user_template
     const templates =
         data?.templates.filter((template) => !!template.is_admin === isAdminFrontend) ?? []
+    // Moved here with the theme picker from the system settings.
+    const activeIsCommunity =
+        !isAdminFrontend &&
+        templates.some((template) => template.path === selected && !template.is_official)
 
     return (
         <div className="px-3">
@@ -203,6 +207,15 @@ export default function FrontendsPage() {
                     )}
                     <section aria-label={t("FrontendManager.Available")} className="space-y-3">
                         <h2 className="font-medium">{t("FrontendManager.Available")}</h2>
+                        {activeIsCommunity && (
+                            <div
+                                role="alert"
+                                className="rounded-md border border-yellow-200 bg-yellow-100 p-3 text-sm text-yellow-700 dark:border-yellow-700 dark:bg-yellow-900 dark:text-yellow-200"
+                            >
+                                <p className="font-medium">{t("CommunityThemeWarning")}</p>
+                                <p>{t("CommunityThemeDescription")}</p>
+                            </div>
+                        )}
                         {error && <p role="alert">{String(error)}</p>}
                         {!data && !error && <p>{t("FrontendManager.Loading")}</p>}
                         {templates.map((template) => (
@@ -211,8 +224,18 @@ export default function FrontendsPage() {
                                 className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3"
                             >
                                 <div className="min-w-0">
-                                    <p className="font-medium">
+                                    <p className="flex flex-wrap items-center gap-2 font-medium">
                                         {template.name} · {template.version}
+                                        <span
+                                            data-testid={`frontend-origin-${template.path}`}
+                                            className={
+                                                template.is_official
+                                                    ? "rounded-md bg-blue-100 px-1.5 py-0.5 text-xs font-normal text-blue-800"
+                                                    : "rounded-md bg-red-100 px-1.5 py-0.5 text-xs font-normal text-red-800"
+                                            }
+                                        >
+                                            {template.is_official ? t("Official") : t("Community")}
+                                        </span>
                                     </p>
                                     <p className="text-muted-foreground text-sm">
                                         {template.custom
