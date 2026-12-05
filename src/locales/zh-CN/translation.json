@@ -599,6 +599,29 @@
         "Duration": "约 {{seconds}} 秒",
         "DurationUnknown": "未知时长",
         "HistoryUnavailable": "服务监控历史没有存放在 SQLite 中（例如已启用 TSDB），无法在这里清理，其保留期由 TSDB 设置管理。",
+        "VacuumRecommended": {
+            "Title": "建议压缩一次数据库",
+            "Description": "数据库有约 {{size}} 的空闲空间可以回收，但在线压缩耗时较长，为避免后台卡顿，每周维护和手动维护会跳过它。压缩一次之后，后续维护会自动分批回收空间。",
+            "Restart": "建议在下方执行一次清理，压缩方式选择“重启面板时压缩”。",
+            "Online": "当前环境无法自动重启面板。可以在下方执行一次清理并选择“现场压缩”，请安排在访问少的时段进行，压缩期间面板没有响应。",
+            "NoCleanup": "服务监控历史没有存放在 SQLite 中，无法在此页面压缩数据库。",
+            "CompactRestart": "点击“压缩数据库”并选择“重启面板时压缩”，不会删除任何记录。",
+            "CompactOnline": "当前环境无法自动重启面板，只能现场压缩：请安排在访问少的时段进行，压缩期间面板没有响应。压缩不会删除任何记录。",
+            "AlsoCleanup": "也可以在下方清理较早的历史时一并压缩。",
+            "Compact": "压缩数据库"
+        },
+        "Compact": {
+            "NoSpace": "压缩需要约 {{required}} 的磁盘空间，当前剩余 {{free}}。",
+            "Incremental": "现场压缩分批回收空闲页，无需额外的临时磁盘空间。",
+            "Title": "确定压缩数据库？",
+            "NoDeletion": "只压缩数据库文件，不删除任何记录。",
+            "Run": "压缩",
+            "Running": "正在压缩数据库…",
+            "Started": "已开始压缩",
+            "Finished": "压缩完成",
+            "Failed": "压缩失败",
+            "SkippedNoSpace": "压缩已跳过：磁盘空间不足"
+        },
         "Usage": {
             "Title": "数据库占用",
             "Size": "数据库占用",
@@ -638,7 +661,31 @@
             "Failed": "清理失败",
             "PollFailed": "暂时无法获取清理状态：{{error}}。仍在重试，清理会在面板上继续进行。",
             "PollFailedOnline": "正在压缩数据库，面板可能暂时无响应或需要重新登录，完成后会自动恢复。",
-            "PollFailedMaybeVacuuming": "清理可能已进入压缩阶段，面板可能暂时无响应或需要重新登录，完成后会自动恢复。"
+            "PollFailedMaybeVacuuming": "清理可能已进入压缩阶段，面板可能暂时无响应或需要重新登录，完成后会自动恢复。",
+            "VacuumHintIncremental": "现场压缩原地回收空闲页，不需要额外的临时磁盘空间。"
+        },
+        "AutoCleanup": {
+            "Title": "自动清理",
+            "Description": "开启后，面板按计划（默认每天 03:00）按与上方手动清理相同的规则自动清理，保留指定天数的历史。自动清理不压缩数据库，空出的空间供后续写入复用。",
+            "Unavailable": "服务监控历史没有存放在 SQLite 中（例如已启用 TSDB），自动清理不适用。",
+            "StatusOff": "当前：已关闭，不会自动删除任何历史。",
+            "StatusOn": "当前：已开启，按计划（默认每天 03:00）删除早于 {{days}} 天的历史。",
+            "StatusInactive": "已保存：保留 {{days}} 天，但服务监控历史不在 SQLite 中时不会执行。如果历史重新存入 SQLite，会按此设置恢复执行；不需要的话请关闭。",
+            "Enable": "每天自动清理",
+            "Retention": "保留天数",
+            "DaysUnit": "天",
+            "ShortRetention": "保留少于 30 天时，30 天图表只显示最近 {{days}} 天；7 天图表和 30 天状态条不受影响。",
+            "Irreversible": "删除的历史无法恢复。历史较多时，建议先在上方手动清理一次并压缩，再开启自动清理。",
+            "Save": "保存",
+            "Saved": "已保存自动清理设置，将从下一次计划执行开始删除",
+            "Disabled": "已关闭自动清理",
+            "ConfirmTitle": "确定开启自动清理？",
+            "ConfirmDescription": "从下一次计划执行（默认每天 03:00）起，按计划删除早于 {{days}} 天的逐服务器服务历史，以及已删除服务的历史。保存后不会立即删除。",
+            "ConfirmRun": "保存",
+            "Running": "正在自动清理：已删除 {{rows}} 条记录。",
+            "BlocksManual": "自动清理正在运行，结束后才能手动清理。",
+            "Finished": "自动清理完成",
+            "Failed": "自动清理失败"
         },
         "Mode": {
             "Title": "压缩方式",
@@ -654,7 +701,10 @@
             "NoneDetail": "只删除记录，文件大小不变。",
             "ReasonShort": "清理后数据库较小，现场压缩预计{{online}}，建议现场压缩。",
             "ReasonLong": "现场压缩预计会让后台卡顿{{online}}，还可能需要重新登录，建议重启面板时压缩（预计{{restart}}不可用）。",
-            "ReasonRestartUnavailable": "现场压缩预计会让后台卡顿{{online}}，还可能需要重新登录，但当前环境无法自动重启面板。建议在空闲时段现场压缩，或者不压缩。"
+            "ReasonRestartUnavailable": "现场压缩预计会让后台卡顿{{online}}，还可能需要重新登录，但当前环境无法自动重启面板。建议在空闲时段现场压缩，或者不压缩。",
+            "OnlineDetailIncremental": "清理后分批增量回收空闲页，不锁库、无需重启，也不需要额外的临时磁盘空间。",
+            "ReasonIncremental": "数据库已启用增量回收，现场压缩会分批释放空间，不影响面板使用，建议现场压缩。",
+            "RestartNoSpace": "不可用：磁盘空间不足，重启时整库压缩需要约 {{required}}，当前剩余 {{free}}。"
         },
         "Confirm": {
             "Title": "确定清理服务监控历史？",
@@ -672,14 +722,22 @@
             "OnlineImpactNoTime": "现场压缩期间后台可能卡顿、需要重新登录，agent 上报的监控数据会丢失一部分。",
             "RestartImpact": "面板会重启并在启动时压缩数据库，预计{{duration}}不可用；在线会话和 agent 连接会断开，之后自动重连。",
             "RestartImpactNoTime": "面板会重启并在启动时压缩数据库，期间不可用；在线会话和 agent 连接会断开，之后自动重连。",
-            "RestartRequirement": "需要面板由 Docker 或 systemd 托管并配置了自动重启。面板只能识别运行环境，无法确认重启策略；没有配置自动重启时，面板退出后需要手动启动。"
+            "RestartRequirement": "需要面板由 Docker 或 systemd 托管并配置了自动重启。面板只能识别运行环境，无法确认重启策略；没有配置自动重启时，面板退出后需要手动启动。",
+            "ModeOnlineIncremental": "清理后分批增量回收空闲页，不锁库",
+            "OnlineImpactIncremental": "空闲页分批增量回收，不会锁库，面板和 agent 上报不受影响。"
         },
         "Result": {
             "Succeeded": "上次清理删除了 {{rows}} 条记录，释放了 {{size}}。",
             "Failed": "上次清理在删除 {{rows}} 条记录后失败，可以重新执行。",
             "VacuumNoSpace": "磁盘空间不足，已跳过压缩。",
             "VacuumNotRequested": "未选择压缩，文件大小没有变化。",
-            "RestartDone": "已在面板重启时压缩数据库。"
+            "RestartDone": "已在面板重启时压缩数据库。",
+            "CompactSucceeded": "上次压缩释放了 {{size}}。",
+            "CompactFailed": "上次压缩失败，可以重新执行。",
+            "CompactSkippedNoSpace": "上次压缩因磁盘空间不足而跳过，数据库没有变化。请腾出空间后重新执行。",
+            "AutoSucceeded": "上次自动清理删除了 {{rows}} 条记录。",
+            "AutoFailed": "上次自动清理在删除 {{rows}} 条记录后失败，会在下一次定时任务时重新执行。",
+            "AutoNoCompaction": "自动清理不压缩数据库：空出的空间由之后写入的数据复用，文件由每周维护或压缩来缩小。"
         },
         "Error": {
             "Unauthorized": "暂时无法验证登录状态，面板可能正在压缩数据库。请稍后重试；如果一直出现，请重新登录。",
