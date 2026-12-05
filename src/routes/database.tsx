@@ -17,6 +17,7 @@ import {
     isJobRunning,
     isUnsupportedError,
     jobVacuumMode,
+    knownDiskFree,
     parseRetentionDays,
     startHistoryCleanup,
     vacuumBlockedByDisk,
@@ -315,13 +316,14 @@ export default function DatabasePage() {
     function vacuumHint(): string {
         if (est?.estimate) {
             const required = formatBytes(est.estimate.vacuum_required_size)
+            const free = knownDiskFree(est)
             if (vacuumBlocked)
                 return t("Database.Cleanup.VacuumNoSpace", {
                     required,
-                    free: formatBytes(est.disk_free),
+                    free: formatBytes(free ?? 0),
                 })
-            return est.disk_free > 0
-                ? t("Database.Cleanup.VacuumHint", { required, free: formatBytes(est.disk_free) })
+            return free !== null
+                ? t("Database.Cleanup.VacuumHint", { required, free: formatBytes(free) })
                 : t("Database.Cleanup.VacuumHintNoFree", { required })
         }
         if (running || days === null) return t("Database.Cleanup.VacuumHintBase")
@@ -435,7 +437,7 @@ export default function DatabasePage() {
                                     {t("Database.Usage.DiskFree")}
                                 </dt>
                                 <dd>
-                                    {data.disk_free > 0
+                                    {knownDiskFree(data) !== null
                                         ? formatBytes(data.disk_free)
                                         : t("Database.Unknown")}
                                 </dd>

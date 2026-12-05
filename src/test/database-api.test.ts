@@ -9,6 +9,7 @@ import {
     isJobRunning,
     isUnsupportedError,
     jobVacuumMode,
+    knownDiskFree,
     parseRetentionDays,
     startHistoryCleanup,
     vacuumBlockedByDisk,
@@ -178,6 +179,26 @@ test("VACUUM is blocked only when the free disk space is known to be short", () 
     expect(vacuumBlockedByDisk(usage({ disk_free: 0, estimate }))).toBe(false)
     expect(vacuumBlockedByDisk(usage({ disk_free: 400 }))).toBe(false)
     expect(vacuumBlockedByDisk(undefined)).toBe(false)
+})
+
+test("a full disk reported by the dashboard blocks VACUUM, an unknown free space does not", () => {
+    const estimate = {
+        retention_days: 30,
+        deletable_rows: 10,
+        estimated_free_size: 1,
+        vacuum_required_size: 500,
+        approximate: false,
+    }
+    expect(vacuumBlockedByDisk(usage({ disk_free: 0, disk_free_known: true, estimate }))).toBe(true)
+    expect(vacuumBlockedByDisk(usage({ disk_free: 0, disk_free_known: false, estimate }))).toBe(
+        false,
+    )
+    expect(knownDiskFree(usage({ disk_free: 0, disk_free_known: true }))).toBe(0)
+    expect(knownDiskFree(usage({ disk_free: 0, disk_free_known: false }))).toBeNull()
+    // Dashboards without disk_free_known report an unknown free space as 0.
+    expect(knownDiskFree(usage({ disk_free: 0 }))).toBeNull()
+    expect(knownDiskFree(usage({ disk_free: 400 }))).toBe(400)
+    expect(knownDiskFree(undefined)).toBeNull()
 })
 
 test("raw auth codes and gateway failures map to friendly error kinds", () => {
