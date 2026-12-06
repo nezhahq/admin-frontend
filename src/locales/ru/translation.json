@@ -104,7 +104,7 @@
     "RequestMethod": "Метод запроса",
     "DoNotSendTestMessage": "Не отправлять тестовое сообщение",
     "Always": "Всегда",
-    "MaximumRetryAttempts": "Максимальное время для повторных попыток",
+    "MaximumRetryAttempts": "Максимальное количество повторных попыток",
     "CopyPath": "Копировать путь",
     "Goto": "Перейти",
     "UpdateProfile": "Обновить профиль",
