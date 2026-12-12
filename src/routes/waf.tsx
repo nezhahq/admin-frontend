@@ -3,6 +3,18 @@ import { deleteWAF } from "@/api/waf"
 import { ActionButtonGroup } from "@/components/action-button-group"
 import { HeaderButtonGroup } from "@/components/header-button-group"
 import { SettingsTab } from "@/components/settings-tab"
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
     Pagination,
@@ -35,6 +47,39 @@ import { useTranslation } from "react-i18next"
 import { useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import useSWR from "swr"
+
+function UnblockRangeButton({ range, mutate }: { range: string; mutate: () => Promise<unknown> }) {
+    const { t } = useTranslation()
+    const unblock = async () => {
+        try {
+            await deleteWAF([range])
+        } catch (error: any) {
+            toast(t("Error"), { description: error.message })
+        }
+        await mutate()
+    }
+    return (
+        <AlertDialog>
+            <AlertDialogTrigger asChild>
+                <Button variant="outline" size="sm">
+                    {t("UnblockRange")}
+                </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent className="sm:max-w-lg">
+                <AlertDialogHeader>
+                    <AlertDialogTitle>{t("UnblockRange")}</AlertDialogTitle>
+                    <AlertDialogDescription>
+                        {t("UnblockRangeDescription", { range })}
+                    </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                    <AlertDialogCancel>{t("Close")}</AlertDialogCancel>
+                    <AlertDialogAction onClick={unblock}>{t("Confirm")}</AlertDialogAction>
+                </AlertDialogFooter>
+            </AlertDialogContent>
+        </AlertDialog>
+    )
+}
 
 export default function WAFPage() {
     const { t } = useTranslation()
@@ -91,6 +136,34 @@ export default function WAFPage() {
                 header: "IP",
                 accessorKey: "ip",
                 accessorFn: (row) => row.ip,
+            },
+            {
+                header: t("BlockedRange"),
+                accessorKey: "blockedRange",
+                accessorFn: (row) => row.blocked_range,
+                cell: ({ row }) => {
+                    const s = row.original
+                    if (!s.blocked_range) return <span>{t("NotBlocked")}</span>
+                    // A range block (an IPv6 /48 or /32) also covers entries whose
+                    // own failures are over; unblocking the row alone keeps it blocked.
+                    return (
+                        <span className="flex items-center gap-2">
+                            {s.blocked_range}
+                            {isAdmin && s.blocked_range !== s.ip && (
+                                <UnblockRangeButton range={s.blocked_range} mutate={mutate} />
+                            )}
+                        </span>
+                    )
+                },
+            },
+            {
+                header: t("BlockedUntil"),
+                accessorKey: "blockedUntil",
+                accessorFn: (row) => row.blocked_until,
+                cell: ({ row }) => {
+                    const until = row.original.blocked_until
+                    return <span>{until ? new Date(until * 1000).toISOString() : "-"}</span>
+                },
             },
             {
                 header: t("Count"),

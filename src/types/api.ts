@@ -818,6 +818,11 @@ export interface ModelWAFApiMock {
     block_identifier: number
     block_reason: number
     block_timestamp: number
+    /** Widest range currently blocked that covers ip, such as an IPv6 /48 or /32; absent when not blocked */
+    blocked_range?: string
+    /** Unix time the current block ends; absent when not blocked */
+    blocked_until?: number
     count: number
+    /** An IPv4 address, or an IPv6 /64 prefix: IPv6 failures count per /64 */
     ip: string
 }
