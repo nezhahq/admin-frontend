@@ -12,14 +12,14 @@ jobs:
             contents: write
         steps:
             - name: Check out code
-              uses: actions/checkout@v7
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 0
 
             # 发版必须和 CI 用同一套工具、同一份锁文件安装依赖。仓库只有 package-lock.json，
             # 用最新版 bun 现场解析会装出和 CI 测过的不一样的依赖树，发出去的包等于没测过。
             - name: Setup Node
-              uses: actions/setup-node@v7
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
                   node-version: 22.22.2
                   cache: npm
@@ -36,7 +36,7 @@ jobs:
               run: zip -r dist.zip dist
 
             - name: Release
-              uses: softprops/action-gh-release@v3
+              uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
               with:
                   files: dist.zip
                   generate_release_notes: true

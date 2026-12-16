@@ -1,15 +1,16 @@
 name: Auto Format
 
 on:
-    pull_request_target:
+    pull_request:
         types: [opened, synchronize]
 
-# pull_request_target 在主仓库上下文运行并持有可写 token，而下面的 bun install /
-# bun run format 会执行 PR 分支里的脚本（package.json 生命周期脚本、prettier 插件）。
-# 因此只允许同仓库分支触发：fork PR 一旦放行，外部贡献者就能拿写权限 token 推代码、打 tag。
-# GITHUB_TOKEN 本来也推不到 fork 分支，所以对 fork PR 没有功能损失。
-# Dependabot 的分支也在本仓库里，同样要排除：它的 PR 内容就是“刚升级的依赖”，
-# 在这里安装并运行它们，等于让一个尚未审查的新版本包拿到写权限 token。
+# 用 pull_request 而不是 pull_request_target：GitHub 从 2026-12-02 起在公开仓库默认拦截
+# pull_request_target（之前每次都 startup_failure），而且它会在主仓库上下文里把可写 token
+# 交给 PR 分支的代码。pull_request 下 fork PR 只拿到只读 token、没有 Secret，推不回去也偷不到东西；
+# 同仓库分支的 PR 作者本来就有写权限，给它可写 token 不扩大权限。
+# 下面的 bun install / bun run format 会执行 PR 分支里的脚本（package.json 生命周期脚本、prettier 插件），
+# 所以仍然只处理同仓库分支。Dependabot 的分支也在本仓库里，同样要排除：它的 PR 内容就是
+# “刚升级的依赖”，在这里安装并运行它们，等于让一个尚未审查的新版本包拿到写权限 token。
 permissions:
     contents: write
     pull-requests: write
@@ -24,14 +25,14 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - name: Checkout code
-              uses: actions/checkout@v7
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 0
                   ref: ${{ github.head_ref }}
                   repository: ${{ github.event.pull_request.head.repo.full_name }}
 
             - name: Set up Bun
-              uses: oven-sh/setup-bun@v2
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
               with:
                   # 固定版本：带写权限的 job 不跟随上游最新发布。
                   bun-version: "1.4.5"
@@ -101,7 +102,7 @@ jobs:
 
             - name: Commit and push changes
               if: steps.check_changes.outputs.has_changes == 'true' || env.has_changes == 'true'
-              uses: stefanzweifel/git-auto-commit-action@v7
+              uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6 # v7.3.1
               with:
                   commit_message: "chore: auto-fix linting and formatting issues"
                   commit_options: "--no-verify"
@@ -109,7 +110,7 @@ jobs:
 
             - name: Add PR comment
               if: steps.check_changes.outputs.has_changes == 'true' || env.has_changes == 'true'
-              uses: actions/github-script@v9
+              uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
               with:
                   github-token: ${{secrets.GITHUB_TOKEN}}
                   script: |
