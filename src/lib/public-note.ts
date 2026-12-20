@@ -10,23 +10,37 @@ import i18n from "./i18n"
  * - cycle is one of Day/Week/Month/Year
  * - Date fields can be empty, ISO-like, or the special value "0000-00-00T23:59:59+08:00"
  */
-export const PublicNoteSchema = z.object({
+const binaryFlag = z.union([z.string(), z.literal(0), z.literal(1)]).transform(String)
+const billingCycles = new Map([
+    ["日", "Day"],
+    ["天", "Day"],
+    ["周", "Week"],
+    ["週", "Week"],
+    ["月", "Month"],
+    ["年", "Year"],
+])
+
+// Keep extensions written by themes when a structured field changes.
+export const PublicNoteSchema = z.looseObject({
     billingDataMod: z
-        .object({
+        .looseObject({
             startDate: z.string().optional(),
             endDate: z.string().optional(),
-            autoRenewal: z.string().optional(),
-            cycle: z.string().optional(),
+            autoRenewal: binaryFlag.optional(),
+            cycle: z
+                .string()
+                .transform((v) => billingCycles.get(v) ?? v)
+                .optional(),
             amount: z.string().optional(),
         })
         .optional(),
     planDataMod: z
-        .object({
+        .looseObject({
             bandwidth: z.string().optional(),
             trafficVol: z.string().optional(),
             trafficType: z.string().optional(),
-            IPv4: z.string().optional(),
-            IPv6: z.string().optional(),
+            IPv4: binaryFlag.optional(),
+            IPv6: binaryFlag.optional(),
             networkRoute: z.string().optional(),
             extra: z.string().optional(),
         })
@@ -44,27 +58,12 @@ export const isValidISOLike = (v: string) => {
     return !isNaN(d.getTime())
 }
 
-export const normalizeISO = (v?: string) => {
-    if (!v) return undefined
-    if (v === "0000-00-00T23:59:59+08:00") return v
-    const date = new Date(v)
-    return isNaN(date.getTime()) ? v : date.toISOString()
-}
-
-/**
- * Parse a string into PublicNote; return the default object if not valid JSON or validation fails.
- */
-export const parsePublicNote = (s?: string): PublicNote => {
-    if (!s) return defaultPublicNote
+export const parsePublicNote = (s: string): PublicNote | undefined => {
+    if (!s.trim()) return defaultPublicNote
     try {
-        const obj = JSON.parse(s)
-        const parsed = PublicNoteSchema.safeParse(obj)
-        if (parsed.success) {
-            return parsed.data
-        }
-        return defaultPublicNote
+        return PublicNoteSchema.safeParse(JSON.parse(s)).data
     } catch {
-        return defaultPublicNote
+        return undefined
     }
 }
 
@@ -104,13 +103,10 @@ export const validatePublicNote = (pn: PublicNote) => {
  */
 export const detectPublicNoteMode = (s?: string): "structured" | "raw" => {
     if (!s) return "raw"
-    try {
-        const obj = JSON.parse(s)
-        const parsed = PublicNoteSchema.strict().safeParse(obj)
-        return parsed.success ? "structured" : "raw"
-    } catch {
-        return "raw"
-    }
+    const parsed = parsePublicNote(s)
+    return parsed && (parsed.billingDataMod || parsed.planDataMod || s.trim() === "{}")
+        ? "structured"
+        : "raw"
 }
 
 /**
@@ -123,7 +119,10 @@ export const applyPublicNotePatch = (
     value: string | undefined,
 ): PublicNote => {
     const keys = path.split(".")
-    const draft: any = structuredClone ? structuredClone(obj) : JSON.parse(JSON.stringify(obj))
+    const draft: any =
+        typeof structuredClone === "function"
+            ? structuredClone(obj)
+            : JSON.parse(JSON.stringify(obj))
     let cur: any = draft
     for (let i = 0; i < keys.length - 1; i++) {
         const k = keys[i]
@@ -140,7 +139,10 @@ export const applyPublicNotePatch = (
  */
 export const applyPublicNoteDate = (obj: PublicNote, path: string, date: Date): PublicNote => {
     const keys = path.split(".")
-    const draft: any = structuredClone ? structuredClone(obj) : JSON.parse(JSON.stringify(obj))
+    const draft: any =
+        typeof structuredClone === "function"
+            ? structuredClone(obj)
+            : JSON.parse(JSON.stringify(obj))
 
     // Read previous value to preserve time components
     let curRead: any = draft

@@ -17,6 +17,7 @@ import { KeyedMutator } from "swr"
 
 interface ButtonGroupProps<E, U> {
     className?: string
+    deleteHint?: string
     children?: React.ReactNode
     delete: {
         fn: (id: E[]) => Promise<void>
@@ -43,6 +44,7 @@ interface ButtonBlockGroupProps<E, U> {
 export function HeaderButtonGroup<E, U>({
     className,
     children,
+    deleteHint,
     delete: { fn, id, mutate, clearSelection },
 }: ButtonGroupProps<E, U>) {
     const { t } = useTranslation()
@@ -84,7 +86,7 @@ export function HeaderButtonGroup<E, U>({
                             <AlertDialogHeader>
                                 <AlertDialogTitle>{t("ConfirmDeletion")}</AlertDialogTitle>
                                 <AlertDialogDescription>
-                                    {t("Results.ThisOperationIsUnrecoverable")}
+                                    {t("Results.ThisOperationIsUnrecoverable")} {deleteHint}
                                 </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>

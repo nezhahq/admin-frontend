@@ -91,6 +91,7 @@ export default function UserPage() {
                     return (
                         <ActionButtonGroup
                             className="flex gap-2"
+                            deleteHint={t("UserDeletionHint")}
                             delete={{
                                 fn: deleteUser,
                                 id: s.id,
@@ -127,6 +128,7 @@ export default function UserPage() {
             <div className="flex mt-4 mb-4">
                 <HeaderButtonGroup
                     className="flex-2 flex gap-2 ml-auto"
+                    deleteHint={t("UserDeletionHint")}
                     delete={{
                         fn: deleteUser,
                         id: selectedRows.map((r) => r.original.id),

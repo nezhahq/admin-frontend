@@ -75,6 +75,7 @@
     "TasksToTriggerOnAlert": "告警時要觸發的任務",
     "TasksToTriggerAfterRecovery": "恢復後要觸發的任務",
     "Confirm": "確認",
+    "UserDeletionHint": "請先轉移伺服器，等待轉移完成，並處理名下的排程任務。如需保留任務，請在其他帳號下重建後再刪除原任務。",
     "ConfirmDeletion": "確認刪除？",
     "Services": "服務",
     "Coverages": {
@@ -327,6 +328,7 @@
         "MustBeDayWeekMonthYear": "必須為 Day/Week/Month/Year",
         "MustBe1Or2": "必須為 1 或 2",
         "DigitsOnly": "只能輸入數字",
+        "InvalidStructuredNote": "此備註無法轉換為自訂欄位，請使用原始文字編輯。",
         "InvalidForm": "表單無效",
         "InvalidJSON": "JSON 無效"
     },

@@ -36,11 +36,10 @@ import { Textarea } from "@/components/ui/textarea"
 import { IconButton } from "@/components/xui/icon-button"
 import {
     type PublicNote,
-    PublicNoteSchema,
     applyPublicNoteDate,
     applyPublicNotePatch,
+    defaultPublicNote,
     detectPublicNoteMode,
-    normalizeISO,
     parsePublicNote,
     toggleEndNoExpiry,
     validatePublicNote,
@@ -50,7 +49,7 @@ import { asOptionalField } from "@/lib/utils"
 import { ModelServer } from "@/types"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { HelpCircle } from "lucide-react"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { useForm, useWatch } from "react-hook-form"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -65,23 +64,6 @@ interface ServerCardProps {
 const serverFormSchema = z.object({
     name: z.string().min(1),
     note: asOptionalField(z.string()),
-    public_note: asOptionalField(
-        z.string().refine(
-            (val) => {
-                const s = (val ?? "").trim()
-                if (s.length === 0) return true
-                try {
-                    const obj = JSON.parse(s)
-                    if (typeof obj !== "object" || obj === null) return true
-                    return PublicNoteSchema.safeParse(obj).success
-                } catch {
-                    // skip check if not JSON
-                    return true
-                }
-            },
-            { message: "Invalid Public Note JSON" },
-        ),
-    ),
     display_index: z.coerce.number().int(),
     hide_for_guest: asOptionalField(z.boolean()),
     enable_ddns: asOptionalField(z.boolean()),
@@ -124,9 +106,6 @@ export const ServerCard: React.FC<ServerCardProps> = ({ data, mutate }) => {
 
     const [open, setOpen] = useState(false)
 
-    const [publicNoteObj, setPublicNoteObj] = useState<PublicNote>(
-        parsePublicNote(data?.public_note),
-    )
     const [publicNoteErrors, setPublicNoteErrors] = useState<
         Partial<
             Record<
@@ -151,17 +130,25 @@ export const ServerCard: React.FC<ServerCardProps> = ({ data, mutate }) => {
     )
     const [publicNoteRaw, setPublicNoteRaw] = useState<string>(data?.public_note ?? "")
 
+    // The text is the single source of truth. Merely opening the dialog or
+    // switching editors must not rewrite legacy values, whitespace or extensions.
+    const parsedNote = useMemo(() => parsePublicNote(publicNoteRaw), [publicNoteRaw])
+    const publicNoteObj = parsedNote ?? defaultPublicNote
+    const updateStructuredNote = (update: (note: PublicNote) => PublicNote) => {
+        setPublicNoteRaw((raw) => JSON.stringify(update(parsePublicNote(raw) ?? defaultPublicNote)))
+    }
+
     const patchPublicNote = (path: string, value: string | undefined) => {
-        setPublicNoteObj((prev) => applyPublicNotePatch(prev, path, value))
+        updateStructuredNote((prev) => applyPublicNotePatch(prev, path, value))
     }
     const patchPublicNoteDate = (
         path: "billingDataMod.startDate" | "billingDataMod.endDate",
         d: Date,
     ) => {
-        setPublicNoteObj((prev) => applyPublicNoteDate(prev, path, d))
+        updateStructuredNote((prev) => applyPublicNoteDate(prev, path, d))
     }
     const toggleEndNoExpiryLocal = () => {
-        setPublicNoteObj((prev) => toggleEndNoExpiry(prev))
+        updateStructuredNote((prev) => toggleEndNoExpiry(prev))
     }
 
     const onSubmit = async (values: any) => {
@@ -173,35 +160,15 @@ export const ServerCard: React.FC<ServerCardProps> = ({ data, mutate }) => {
                 ? JSON.parse(values.override_ddns_domains_raw)
                 : undefined
 
-            if (publicNoteMode === "raw") {
-                const raw = (publicNoteRaw ?? "").trim()
-                if (raw.length === 0) {
-                    values.public_note = undefined
-                } else {
-                    values.public_note = raw
-                }
-            } else {
+            if (publicNoteMode === "structured" && publicNoteRaw !== (data.public_note ?? "")) {
                 const { errors, valid } = validatePublicNote(publicNoteObj)
-                if (!valid) {
-                    setPublicNoteErrors(errors)
+                setPublicNoteErrors(errors)
+                if (!valid || !parsedNote) {
                     toast(t("Error"), { description: t("Validation.InvalidForm") })
                     return
                 }
-                setPublicNoteErrors({})
-
-                const bd = publicNoteObj.billingDataMod
-                const pd = publicNoteObj.planDataMod
-                const pnNormalized: PublicNote = {
-                    billingDataMod: bd && {
-                        ...bd,
-                        startDate: normalizeISO(bd.startDate),
-                        endDate: normalizeISO(bd.endDate),
-                    },
-                    planDataMod: pd,
-                }
-                const jsonStr = JSON.stringify(pnNormalized)
-                values.public_note = jsonStr.length > 2 ? jsonStr : undefined
             }
+            values.public_note = publicNoteRaw
 
             await updateServer(data!.id!, values)
         } catch (e) {
@@ -227,7 +194,6 @@ export const ServerCard: React.FC<ServerCardProps> = ({ data, mutate }) => {
                     ? JSON.stringify(data.override_ddns_domains)
                     : undefined,
             })
-            setPublicNoteObj(parsePublicNote(data?.public_note))
             setPublicNoteRaw(data?.public_note ?? "")
             setPublicNoteMode(detectPublicNoteMode(data?.public_note))
             setPublicNoteErrors({})
@@ -252,7 +218,12 @@ export const ServerCard: React.FC<ServerCardProps> = ({ data, mutate }) => {
                             <DialogDescription />
                         </DialogHeader>
                         <Form {...form}>
-                            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-2 my-2">
+                            <form
+                                onSubmit={form.handleSubmit(onSubmit, () =>
+                                    toast(t("Error"), { description: t("Validation.InvalidForm") }),
+                                )}
+                                className="space-y-2 my-2"
+                            >
                                 <FormField
                                     control={form.control}
                                     name="name"
@@ -401,8 +372,16 @@ export const ServerCard: React.FC<ServerCardProps> = ({ data, mutate }) => {
                                                 }
                                                 className="text-xs h-7"
                                                 onClick={() => {
+                                                    if (!parsedNote) {
+                                                        toast(t("Error"), {
+                                                            description: t(
+                                                                "Validation.InvalidStructuredNote",
+                                                            ),
+                                                        })
+                                                        return
+                                                    }
+                                                    setPublicNoteErrors({})
                                                     setPublicNoteMode("structured")
-                                                    setPublicNoteObj(parsePublicNote(publicNoteRaw))
                                                 }}
                                             >
                                                 {t("PublicNote.CustomFields")}

@@ -83,6 +83,7 @@
     "AdvancedJSON": "高级 JSON",
     "Save": "保存",
     "Confirm": "确认",
+    "UserDeletionHint": "请先转移服务器，等待转移完成，并处理名下的定时任务。如需保留任务，请在其他账号下重建后再删除原任务。",
     "ConfirmDeletion": "确认删除？",
     "Services": "服务",
     "Coverages": {
@@ -272,6 +273,7 @@
         "MustBeDayWeekMonthYear": "必须为 Day/Week/Month/Year",
         "MustBe1Or2": "只能为 1 或 2",
         "DigitsOnly": "仅允许数字",
+        "InvalidStructuredNote": "此备注无法转换为自定义字段，请使用原始文本编辑。",
         "InvalidForm": "表单校验失败",
         "InvalidJSON": "无效的 JSON"
     },

@@ -83,6 +83,7 @@
     "AdvancedJSON": "Advanced JSON",
     "Save": "Save",
     "Confirm": "Confirm",
+    "UserDeletionHint": "Transfer servers and wait for pending transfers to finish. Remove or recreate scheduled tasks under another account before deleting users.",
     "ConfirmDeletion": "Confirm Deletion?",
     "Services": "Services",
     "Coverages": {
@@ -272,6 +273,7 @@
         "MustBeDayWeekMonthYear": "Must be Day/Week/Month/Year",
         "MustBe1Or2": "Must be 1 or 2",
         "DigitsOnly": "Digits only",
+        "InvalidStructuredNote": "This note cannot be edited as structured fields. Edit it in Raw Text mode.",
         "InvalidForm": "Invalid form",
         "InvalidJSON": "Invalid JSON"
     },
