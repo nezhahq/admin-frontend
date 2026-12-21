@@ -20,5 +20,5 @@ export default function useTerminal(serverId?: number) {
         }
     }, [serverId])
 
-    return terminal
+    return terminal?.server_id === serverId ? terminal : null
 }

@@ -112,6 +112,11 @@ export default function ServicePage() {
                     return (
                         <div className="max-w-32 whitespace-normal break-words">
                             {Object.keys(s.skip_servers ?? {}).join(",")}
+                            {!!s.server_group_ids?.length && (
+                                <div>
+                                    {t("ServiceGroups")} · {s.server_group_ids.join(", ")}
+                                </div>
+                            )}
                         </div>
                     )
                 },

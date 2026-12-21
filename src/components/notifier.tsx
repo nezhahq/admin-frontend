@@ -254,6 +254,9 @@ export const NotifierCard: React.FC<NotifierCardProps> = ({ data, mutate }) => {
                                     render={({ field }) => (
                                         <FormItem>
                                             <FormLabel>{t("RequestBody")}</FormLabel>
+                                            <p className="text-xs text-muted-foreground">
+                                                {t("TaskTemplateHint")}
+                                            </p>
                                             <FormControl>
                                                 <Textarea
                                                     className="resize-y h-[240px]"
