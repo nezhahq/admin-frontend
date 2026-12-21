@@ -10,7 +10,7 @@ vi.mock("@/components/theme-provider", () => ({
     ThemeProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }))
 vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }))
-vi.mock("react-router-dom", () => ({ Outlet: () => <div>page content</div> }))
+vi.mock("react-router-dom", () => ({ useMatch: () => null, Outlet: () => <div>page content</div> }))
 vi.mock("react-i18next", () => ({
     useTranslation: () => ({ t: (key: string) => key }),
     initReactI18next: { type: "3rdParty", init: () => undefined },

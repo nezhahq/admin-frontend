@@ -31,17 +31,19 @@ import {
 } from "@/components/ui/select"
 import { IconButton } from "@/components/xui/icon-button"
 import { useNotification } from "@/hooks/useNotfication"
+import { withCoveredAdjustments } from "@/lib/alert-rule"
 import { conv } from "@/lib/utils"
 import { ModelAlertRule } from "@/types"
 import { triggerModes } from "@/types"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useForm, useWatch } from "react-hook-form"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import { KeyedMutator } from "swr"
 import { z } from "zod"
 
+import { CycleAdjustments } from "./cycle-adjustments"
 import { Combobox } from "./ui/combobox"
 import { Textarea } from "./ui/textarea"
 
@@ -57,10 +59,19 @@ const ruleSchema = z.object({
     min: z.number().optional(),
     max: z.number().optional(),
     cycle_start: z.string().optional(),
+    cycle_adjustments: z
+        .record(
+            z.string().regex(/^[1-9]\d*$/),
+            z.object({
+                bytes: z.number().int().safe(),
+                period_start: z.string().optional(),
+            }),
+        )
+        .optional(),
     cycle_interval: z.number().optional(),
     cycle_unit: cycleUnitSchema.optional(),
     duration: z.number().optional(),
-    cover: z.number().int().min(0),
+    cover: z.number().int().min(0).max(1),
     ignore: z.record(z.string(), z.boolean()).optional(),
     next_transfer_at: z.record(z.string(), z.string()).optional(),
     last_cycle_status: z.boolean().optional(),
@@ -90,6 +101,48 @@ const alertRuleFormSchema = z.object({
     trigger_mode: z.coerce.number().int().min(0),
     enable: z.boolean().optional(),
 })
+
+type RuleSelection = z.output<typeof ruleSchema>["ignore"]
+
+function RuleServerSelection({
+    selection,
+    onChange,
+}: {
+    selection: RuleSelection
+    onChange: (selection: RuleSelection) => void
+}) {
+    const { t } = useTranslation()
+    const input = useRef<HTMLTextAreaElement>(null)
+    const [draft, setDraft] = useState<string>()
+    // An advanced JSON edit can replace the selection while a draft is incomplete.
+    useEffect(() => {
+        setDraft(undefined)
+        input.current?.setCustomValidity("")
+    }, [selection])
+    return (
+        <Textarea
+            ref={input}
+            className="resize-y"
+            value={draft ?? (selection ? JSON.stringify(selection) : "")}
+            placeholder={t("AlertRules.IgnoreExample")}
+            aria-invalid={draft !== undefined}
+            onChange={(event) => {
+                const text = event.target.value
+                let next: RuleSelection
+                try {
+                    next = ruleSchema.shape.ignore.parse(text.trim() ? JSON.parse(text) : undefined)
+                } catch {
+                    setDraft(text)
+                    event.target.setCustomValidity(t("InvalidRuleSettings"))
+                    return
+                }
+                setDraft(undefined)
+                event.target.setCustomValidity("")
+                onChange(next)
+            }}
+        />
+    )
+}
 
 export const AlertRuleCard: React.FC<AlertRuleCardProps> = ({ data, mutate }) => {
     const { t } = useTranslation()
@@ -166,7 +219,12 @@ export const AlertRuleCard: React.FC<AlertRuleCardProps> = ({ data, mutate }) =>
     const rulesRaw = useWatch({ control: form.control, name: "rules_raw" })
 
     const onSubmit = async (values: AlertRuleFormData) => {
-        values.rules = z.array(ruleSchema).parse(JSON.parse(values.rules_raw))
+        const parsed = z.array(ruleSchema).safeParse(JSON.parse(values.rules_raw))
+        if (!parsed.success) {
+            toast(t("InvalidRuleSettings"))
+            return
+        }
+        values.rules = parsed.data.map(withCoveredAdjustments)
         values.fail_trigger_tasks = conv.strToArr(values.fail_trigger_tasks_raw).map(Number)
         values.recover_trigger_tasks = conv.strToArr(values.recover_trigger_tasks_raw).map(Number)
         const requiredFields = { ...values }
@@ -251,6 +309,9 @@ export const AlertRuleCard: React.FC<AlertRuleCardProps> = ({ data, mutate }) =>
                                                                         ...next[idx],
                                                                         type: val,
                                                                     }
+                                                                    if (val !== r.type)
+                                                                        delete next[idx]
+                                                                            .cycle_adjustments
                                                                     // 切换类型时，若不是周期型，清理周期字段
                                                                     if (!val.endsWith("_cycle")) {
                                                                         delete next[idx].cycle_start
@@ -430,9 +491,7 @@ export const AlertRuleCard: React.FC<AlertRuleCardProps> = ({ data, mutate }) =>
                                                                     }
                                                                     setRulesUI(next)
                                                                 }}
-                                                                defaultValue={(
-                                                                    r.cover ?? 0
-                                                                ).toString()}
+                                                                value={String(r.cover)}
                                                             >
                                                                 <SelectTrigger>
                                                                     <SelectValue />
@@ -461,40 +520,13 @@ export const AlertRuleCard: React.FC<AlertRuleCardProps> = ({ data, mutate }) =>
                                                                     server: t("Server"),
                                                                 })}
                                                             </Label>
-                                                            {/* 简化：以 JSON 对象输入 */}
-                                                            <Textarea
-                                                                className="resize-y"
-                                                                value={(() => {
-                                                                    try {
-                                                                        return r.ignore
-                                                                            ? JSON.stringify(
-                                                                                  r.ignore,
-                                                                              )
-                                                                            : ""
-                                                                    } catch {
-                                                                        return ""
-                                                                    }
-                                                                })()}
-                                                                onChange={(e) => {
+                                                            <RuleServerSelection
+                                                                selection={r.ignore}
+                                                                onChange={(ignore) => {
                                                                     const next = [...rulesUI]
-                                                                    try {
-                                                                        const obj = e.target.value
-                                                                            ? JSON.parse(
-                                                                                  e.target.value,
-                                                                              )
-                                                                            : undefined
-                                                                        next[idx] = {
-                                                                            ...next[idx],
-                                                                            ignore: obj,
-                                                                        }
-                                                                    } catch {
-                                                                        // 保持原值，避免无效 JSON 覆盖
-                                                                    }
+                                                                    next[idx] = { ...r, ignore }
                                                                     setRulesUI(next)
                                                                 }}
-                                                                placeholder={t(
-                                                                    "AlertRules.IgnoreExample",
-                                                                )}
                                                             />
                                                         </div>
                                                     </div>
@@ -590,6 +622,19 @@ export const AlertRuleCard: React.FC<AlertRuleCardProps> = ({ data, mutate }) =>
                                                         </div>
                                                     )}
 
+                                                    {isCycle && (
+                                                        <CycleAdjustments
+                                                            rule={r}
+                                                            onChange={(cycle_adjustments) => {
+                                                                const next = [...rulesUI]
+                                                                next[idx] = {
+                                                                    ...r,
+                                                                    cycle_adjustments,
+                                                                }
+                                                                setRulesUI(next)
+                                                            }}
+                                                        />
+                                                    )}
                                                     <div className="flex justify-between">
                                                         <Button
                                                             type="button"
@@ -636,8 +681,10 @@ export const AlertRuleCard: React.FC<AlertRuleCardProps> = ({ data, mutate }) =>
                                                     shouldDirty: true,
                                                 })
                                                 try {
-                                                    const arr = JSON.parse(e.target.value)
-                                                    if (Array.isArray(arr)) setRulesUI(arr)
+                                                    const parsed = z
+                                                        .array(ruleSchema)
+                                                        .safeParse(JSON.parse(e.target.value))
+                                                    if (parsed.success) setRulesUI(parsed.data)
                                                 } catch {
                                                     // ignore invalid
                                                 }

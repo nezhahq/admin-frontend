@@ -6,15 +6,17 @@ import i18n from "@/lib/i18n"
 import { InjectContext } from "@/lib/inject"
 import { useEffect } from "react"
 import { useTranslation } from "react-i18next"
-import { Outlet } from "react-router-dom"
+import { Outlet, useMatch } from "react-router-dom"
 
 export default function Root() {
     const { t } = useTranslation()
     const { data: settingData, error } = useSetting()
 
+    const terminalPage = !!useMatch("/dashboard/terminal/:id")
     useEffect(() => {
+        if (terminalPage) return
         document.title = settingData?.config?.site_name || "哪吒监控 Nezha Monitoring"
-    }, [settingData?.config?.site_name])
+    }, [settingData?.config?.site_name, terminalPage])
 
     useEffect(() => {
         if (settingData?.config?.custom_code_dashboard) {

@@ -336,10 +336,21 @@ export const TerminalPage = () => {
     const [open, setOpen] = useState(false)
     const terminal = useTerminal(id ? parseInt(id) : undefined)
     const terminalIdRef = useRef<HTMLDivElement>(null)
+    const name = terminal?.server_name?.trim()
+    const title = name ? `Terminal · ${name} (${id})` : `Terminal (${id})`
+    useEffect(() => {
+        const previous = document.title
+        document.title = title
+        return () => {
+            document.title = previous
+        }
+    }, [title])
     return (
         <div className="terminal-page px-3 sm:px-8">
             <div className="flex mt-3 sm:mt-6 mb-3 sm:mb-4 items-center gap-2">
-                <h1 className="flex-1 text-xl sm:text-3xl font-bold tracking-tight">{`Terminal (${id})`}</h1>
+                <h1 className="flex-1 text-xl sm:text-3xl font-bold tracking-tight break-all">
+                    {title}
+                </h1>
                 <div className="flex ml-auto gap-2 shrink-0">
                     <IconButton
                         icon="expand"

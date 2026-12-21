@@ -1,6 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
+const createSession = vi.hoisted(() => vi.fn())
+vi.mock("@/api/terminal", () => ({ createTerminal: createSession }))
+vi.mock("@/components/fm", () => ({ FMCard: () => null }))
 const terminalMocks = vi.hoisted(() => ({
     instances: [] as Array<{
         write: ReturnType<typeof vi.fn>
@@ -161,4 +165,28 @@ test("xterm output and binary input remain byte-safe without AttachAddon", async
 
     fireEvent.click(screen.getByRole("button", { name: "Escape" }))
     expect(socket.send).toHaveBeenLastCalledWith("\x1b")
+})
+
+test("TerminalPage labels the heading and tab with the resolved server and restores the site title", async () => {
+    const { TerminalPage } = await import("../components/terminal")
+    document.title = "Dashboard"
+    createSession.mockResolvedValueOnce({
+        server_id: 7,
+        server_name: "  edge  ",
+        session_id: "session-edge",
+    })
+    const { unmount } = render(
+        <MemoryRouter initialEntries={["/dashboard/terminal/7"]}>
+            <Routes>
+                <Route path="/dashboard/terminal/:id" element={<TerminalPage />} />
+            </Routes>
+        </MemoryRouter>,
+    )
+    expect(screen.getByRole("heading", { name: "Terminal (7)" })).toBeTruthy()
+    expect(document.title).toBe("Terminal (7)")
+    expect(await screen.findByRole("heading", { name: "Terminal · edge (7)" })).toBeTruthy()
+    expect(document.title).toBe("Terminal · edge (7)")
+    expect(createSession).toHaveBeenCalledWith(7)
+    unmount()
+    expect(document.title).toBe("Dashboard")
 })
