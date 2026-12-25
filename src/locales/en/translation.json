@@ -25,6 +25,15 @@
         "InstallHostRequired": "The Agent docking address has not been filled in in the settings.",
         "UnknownIdentifier": "Unknown identifier"
     },
+    "AgentUpdate": {
+        "Title": "Update Agent",
+        "ByAgent": "Agent downloads the update",
+        "ByAgentHint": "The agent needs access to GitHub or AtomGit.",
+        "ByDashboard": "Dashboard downloads and delivers it",
+        "ByDashboardHint": "For agents with restricted network access.",
+        "Delivering": "Delivering the update…",
+        "Pending": "In progress"
+    },
     "Login": "Log in",
     "Server": "Server",
     "Service": "Service",

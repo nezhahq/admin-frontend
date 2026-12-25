@@ -23,6 +23,15 @@
         "InstallHostRequired": "設定中尚未填寫Agent對接位址。",
         "UnknownIdentifier": "未知標識符"
     },
+    "AgentUpdate": {
+        "Title": "更新 Agent",
+        "ByAgent": "由 Agent 自行下載更新",
+        "ByAgentHint": "Agent 需要能存取 GitHub 或 AtomGit。",
+        "ByDashboard": "由面板下載後下發更新",
+        "ByDashboardHint": "適用於網路受限的 Agent。",
+        "Delivering": "正在下發更新…",
+        "Pending": "進行中"
+    },
     "Login": "登入",
     "Server": "伺服器",
     "Service": "服務",
