@@ -44,10 +44,16 @@ export const forceUpdateServer = async (
 ): Promise<ModelForceUpdateResponse> => {
     return fetcher<ModelForceUpdateResponse>(
         FetcherMethod.POST,
-        `/api/v1/force-update/server?mode=${mode}`,
+        mode === "dashboard" ? "/api/v1/force-update/dashboard" : "/api/v1/force-update/server",
         id,
     )
 }
+
+export const getDashboardUpdate = (deliveryId: string): Promise<ModelForceUpdateResponse> =>
+    fetcher<ModelForceUpdateResponse>(
+        FetcherMethod.GET,
+        `/api/v1/force-update/dashboard/${encodeURIComponent(deliveryId)}`,
+    )
 
 export const getServers = async (): Promise<ModelServer[]> => {
     return fetcher<ModelServer[]>(FetcherMethod.GET, "/api/v1/server", null)

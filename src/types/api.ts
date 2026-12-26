@@ -334,6 +334,8 @@ export interface ModelDDNSProfile {
 }
 
 export interface ModelForceUpdateResponse {
+    /** DeliveryID identifies the pending deliveries for subsequent status queries. */
+    delivery_id?: string
     /** Errors explains entries of Failure, keyed by server ID. */
     errors?: Record<string, string>
     failure?: number[]
