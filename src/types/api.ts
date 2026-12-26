@@ -333,6 +333,21 @@ export interface ModelDDNSProfile {
     webhook_url: string
 }
 
+export interface ModelForceUpdateResponse {
+    /** DeliveryID identifies the pending deliveries for subsequent status queries. */
+    delivery_id?: string
+    /** Errors explains entries of Failure, keyed by server ID. */
+    errors?: Record<string, string>
+    failure?: number[]
+    offline?: number[]
+    /**
+     * Pending lists servers whose update was still being delivered when the
+     * request returned. Delivery continues in the background.
+     */
+    pending?: number[]
+    success?: number[]
+}
+
 export interface ModelFrontendTemplate {
     author: string
     is_admin: boolean

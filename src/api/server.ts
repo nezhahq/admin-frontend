@@ -1,6 +1,7 @@
 import {
     ModelBatchMoveServerForm,
     ModelBatchMoveServerResult,
+    ModelForceUpdateResponse,
     ModelServer,
     ModelServerConfigForm,
     ModelServerForm,
@@ -33,9 +34,26 @@ export const batchMoveServer = async (
     )
 }
 
-export const forceUpdateServer = async (id: number[]): Promise<ModelServerTaskResponse> => {
-    return fetcher<ModelServerTaskResponse>(FetcherMethod.POST, "/api/v1/force-update/server", id)
+// Who downloads the release: every agent itself, or the dashboard, which then
+// streams it to agents that cannot reach a release server.
+export type AgentUpdateMode = "agent" | "dashboard"
+
+export const forceUpdateServer = async (
+    id: number[],
+    mode: AgentUpdateMode,
+): Promise<ModelForceUpdateResponse> => {
+    return fetcher<ModelForceUpdateResponse>(
+        FetcherMethod.POST,
+        mode === "dashboard" ? "/api/v1/force-update/dashboard" : "/api/v1/force-update/server",
+        id,
+    )
 }
+
+export const getDashboardUpdate = (deliveryId: string): Promise<ModelForceUpdateResponse> =>
+    fetcher<ModelForceUpdateResponse>(
+        FetcherMethod.GET,
+        `/api/v1/force-update/dashboard/${encodeURIComponent(deliveryId)}`,
+    )
 
 export const getServers = async (): Promise<ModelServer[]> => {
     return fetcher<ModelServer[]>(FetcherMethod.GET, "/api/v1/server", null)
