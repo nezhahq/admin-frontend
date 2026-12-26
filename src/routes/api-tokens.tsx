@@ -279,6 +279,11 @@ function CreateApiTokenDialog({
                                         <span className="text-xs text-muted-foreground">
                                             {s.desc}
                                         </span>
+                                        {"hintKey" in s && (
+                                            <span className="text-xs text-muted-foreground">
+                                                {t(s.hintKey)}
+                                            </span>
+                                        )}
                                     </div>
                                 </label>
                             ))}
@@ -336,6 +341,11 @@ function CreateApiTokenDialog({
                             value={serverIDs}
                             onChange={(e) => setServerIDs(e.target.value)}
                         />
+                        {serverIDs.trim() && (
+                            <p className="text-xs text-muted-foreground">
+                                {t("ApiTokenServerIDsHint")}
+                            </p>
+                        )}
                     </div>
                     <div className="grid gap-2">
                         <Label htmlFor="expires">{t("ApiTokenExpiresInDays")}</Label>

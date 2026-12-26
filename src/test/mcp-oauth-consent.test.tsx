@@ -15,19 +15,23 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/lib/i18n", () => ({ default: { t: (key: string) => key } }))
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 
-beforeEach(() => {
-    vi.clearAllMocks()
-    api.get.mockResolvedValue({
+function consentInfo(scopes: string[]) {
+    return {
         client_name: "ChatGPT",
         redirect_uri: "https://chatgpt.com/callback",
         resource: "https://panel.example/mcp",
-        scopes: ["nezha:inventory:read", "nezha:server:exec"],
+        scopes,
         servers: [
             { id: 7, name: "alpha" },
             { id: 8, name: "beta" },
         ],
         consent_token: "server-signed-ticket",
-    })
+    }
+}
+
+beforeEach(() => {
+    vi.clearAllMocks()
+    api.get.mockResolvedValue(consentInfo(["nezha:inventory:read", "nezha:server:exec"]))
     api.submit.mockResolvedValue({ redirect_uri: "https://chatgpt.com/callback?code=approved" })
 })
 afterEach(cleanup)
@@ -45,6 +49,7 @@ async function openConsent() {
 
 test("ordinary users explicitly select servers and dangerous scopes are not preselected", async () => {
     await openConsent()
+    expect(screen.queryByText("MCPOAuth.FileAccessHint")).toBeNull()
     expect(api.get).toHaveBeenCalledWith("?client_id=chatgpt&state=preserved")
     const allow = screen.getByRole("button", { name: "MCPOAuth.Allow" }) as HTMLButtonElement
     expect(allow.disabled).toBe(true)
@@ -69,6 +74,36 @@ test("ordinary users explicitly select servers and dangerous scopes are not pres
         "https://chatgpt.com/callback",
     )
 })
+
+test("a read-only request explains file access without offering write permission", async () => {
+    api.get.mockResolvedValueOnce(consentInfo(["nezha:server:read"]))
+    await openConsent()
+    expect(screen.getByText("MCPOAuth.FileAccessHint")).toBeTruthy()
+    expect(screen.queryByLabelText("MCPOAuth.WriteServer")).toBeNull()
+})
+
+test.each([false, true])(
+    "file access explains both scopes and submits explicit write consent (%s)",
+    async (write) => {
+        const readScope = "nezha:server:read"
+        const writeScope = "nezha:server:write"
+        api.get.mockResolvedValueOnce(consentInfo([readScope, writeScope]))
+        await openConsent()
+        expect(screen.getByText("MCPOAuth.FileAccessHint")).toBeTruthy()
+        const readBox = screen.getByLabelText("MCPOAuth.ReadServer") as HTMLInputElement
+        const writeBox = screen.getByLabelText("MCPOAuth.WriteServer") as HTMLInputElement
+        expect(readBox.checked).toBe(true)
+        expect(writeBox.checked).toBe(false)
+        if (write) fireEvent.click(writeBox)
+        fireEvent.click(screen.getByLabelText("alpha (#7)"))
+        fireEvent.click(screen.getByRole("button", { name: "MCPOAuth.Allow" }))
+        await waitFor(() =>
+            expect(api.submit).toHaveBeenCalledWith(
+                expect.objectContaining({ scopes: write ? [readScope, writeScope] : [readScope] }),
+            ),
+        )
+    },
+)
 
 test("denial works without selecting any servers and never sends approve=true", async () => {
     await openConsent()

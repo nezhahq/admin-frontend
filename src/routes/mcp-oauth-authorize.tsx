@@ -111,6 +111,12 @@ export default function MCPOAuthAuthorizePage() {
                                         <span>{t(scopeLabels[scope] ?? scope)}</span>
                                     </label>
                                 ))}
+                                {(info.scopes.includes("nezha:server:read") ||
+                                    info.scopes.includes("nezha:server:write")) && (
+                                    <p className="text-sm text-muted-foreground">
+                                        {t("MCPOAuth.FileAccessHint")}
+                                    </p>
+                                )}
                             </fieldset>
                             <fieldset disabled={busy} className="space-y-3">
                                 <legend className="mb-3 font-medium">

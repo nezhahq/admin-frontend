@@ -61,9 +61,15 @@ export const SCOPE_OPTIONS = [
     {
         value: "nezha:server:read",
         label: "Server: read",
-        desc: "Inspect a server, read files & metrics (needs server id)",
+        desc: "View server details and metrics, list directories",
+        hintKey: "MCPOAuth.FileAccessHint",
     },
-    { value: "nezha:server:write", label: "Server: write", desc: "Edit a server, push files" },
+    {
+        value: "nezha:server:write",
+        label: "Server: write",
+        desc: "Edit servers and create or overwrite files",
+        hintKey: "ApiTokenServerDDNSHint",
+    },
     { value: "nezha:server:delete", label: "Server: delete", desc: "Delete files on a server" },
     { value: "nezha:server:exec", label: "Server: exec", desc: "Run shell commands on servers" },
     {

@@ -83,3 +83,26 @@ test("members see the high-privilege section disabled", async () => {
         expect(box.hasAttribute("disabled")).toBe(true)
     }
 })
+
+test("the token dialog explains file and DDNS access without adding write permission", async () => {
+    await renderPage()
+    fireEvent.click(screen.getByRole("button", { name: "CreateApiToken" }))
+    const dialog = within(screen.getByRole("dialog"))
+    const read = dialog.getByRole("checkbox", {
+        name: /nezha:server:read.*MCPOAuth.FileAccessHint/,
+    })
+    const write = dialog.getByRole("checkbox", {
+        name: /nezha:server:write.*ApiTokenServerDDNSHint/,
+    })
+    expect(read.closest("label")?.textContent).not.toContain("read files")
+    fireEvent.click(read)
+    expect(read.getAttribute("aria-checked")).toBe("true")
+    expect(write.getAttribute("aria-checked")).toBe("false")
+
+    const ids = dialog.getByLabelText("ApiTokenServerIDs")
+    expect(dialog.queryByText("ApiTokenServerIDsHint")).toBeNull()
+    fireEvent.change(ids, { target: { value: "7" } })
+    expect(dialog.getByText("ApiTokenServerIDsHint")).toBeTruthy()
+    fireEvent.change(ids, { target: { value: "  " } })
+    expect(dialog.queryByText("ApiTokenServerIDsHint")).toBeNull()
+})
