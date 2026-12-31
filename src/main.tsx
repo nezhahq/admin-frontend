@@ -16,6 +16,7 @@ import ProtectedRoute from "./routes/protect"
 import CronPage from "./routes/cron"
 import LoginPage from "./routes/login"
 import ServerPage from "./routes/server"
+import { DockerRoute } from "./components/docker-route"
 import ServicePage from "./routes/service"
 import { TerminalPage } from "./components/terminal"
 import DDNSPage from "./routes/ddns"
@@ -49,6 +50,7 @@ const router = createBrowserRouter([
         ),
         errorElement: <ErrorPage />,
         children: [
+            { path: "/dashboard/containers", element: <DockerRoute /> },
             { path: "/dashboard/mcp/authorize", element: <MCPOAuthAuthorizePage /> },
             {
                 path: "/dashboard/login",
