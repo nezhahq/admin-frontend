@@ -1,34 +1,24 @@
-// Only the compact inventory endpoint is consumed.
-const fields = { i:"id", n:"name", m:"manage", t:"server_time", v:"version", u:"unchanged", p:"polling", q:"status", a:"updated_at", c:"containers" }
-const container = { i:"id", n:"name", o:"compose", g:"image", s:"state", h:"health", t:"started", c:"created", m:"network_mode", p:"ports" }
-const port = { a:"IP", u:"PublicPort", d:"PrivatePort", y:"Type" }
-
-function expand(raw: unknown, keys: Record<string, string>) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid inventory")
-    const out: Record<string, unknown> = {}
-    for (const [k,v] of Object.entries(raw)) {
-        if (!Object.prototype.hasOwnProperty.call(keys, k)) throw new Error("Invalid inventory key")
-        out[keys[k]] = v
-    }
-    return out
+function check(raw: unknown, keys: string[]): asserts raw is Record<string,unknown> {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some(k => !keys.includes(k)))
+        throw new Error("Invalid inventory")
 }
 
 function page(raw: unknown) {
-    const obj = expand(raw, fields)
-    if (typeof obj.status !== "string") throw new Error("Invalid inventory status")
-    if (Array.isArray(obj.containers)) obj.containers = obj.containers.map(x => {
-        const row = expand(x, container)
-        if (Array.isArray(row.ports)) row.ports = row.ports.map(p => expand(p, port))
-        return row
-    })
-    return obj
+    check(raw, ["id","name","manage","can_edit","disabled_reason","monitoring_skipped","server_time","version","unchanged","polling","status","updated_at","containers"])
+    if (typeof raw.status !== "string") throw new Error("Invalid inventory status")
+    if (Array.isArray(raw.containers)) for (const row of raw.containers) {
+        check(row, ["id","name","compose","image","state","health","started","created","network_mode","ports"])
+        if (Array.isArray(row.ports)) for (const port of row.ports) check(port, ["IP","PublicPort","PrivatePort","Type"])
+    }
 }
 
 export function inventory<T>(raw: T): T {
-    if (!raw || typeof raw !== "object" || !("z" in raw)) return page(raw) as T
-    const result = expand(raw, { z:"nodes", d:"disabled", x:"next" })
-    if (Array.isArray(result.nodes)) result.nodes = result.nodes.map(page)
-    return result as T
+    if (raw && typeof raw === "object" && "nodes" in raw) {
+        check(raw, ["nodes","disabled","next"])
+        if (!Array.isArray(raw.nodes)) throw new Error("Invalid inventory")
+        raw.nodes.forEach(page)
+    } else page(raw)
+    return raw
 }
 
 export function invalidateDockerViews(){

@@ -72,7 +72,10 @@ export function observeInventory(id: number, publish: (page?: Inventory | null) 
 export interface Inventory {
     server_time?: number
     manage?: boolean
-    status: "ready" | "pending" | "error" | "stale" | "disabled" | "unavailable" | "offline"
+    can_edit?: boolean
+    disabled_reason?: "transport" | "read_only" | "agent_transport" | "commands_disabled" | "proxy" | "not_admin"
+    monitoring_skipped?: number
+    status: "ready" | "pending" | "error" | "stale" | "disabled" | "unavailable" | "offline" | "limit"
     updated_at: number
     version?: string
     unchanged?: boolean
@@ -93,7 +96,7 @@ export interface Inventory {
 
 export function acceptPage(prior: Inventory | undefined, next: Inventory): Inventory {
     if (next.status !== "ready") {
-        return { status: next.status, polling: next.polling, updated_at: next.updated_at, containers: null }
+        return { status: next.status, polling: next.polling, updated_at: next.updated_at, monitoring_skipped: next.monitoring_skipped, containers: null }
     }
     if (next.unchanged) {
         if (!prior?.version || prior.version !== next.version || !prior.containers || next.containers)

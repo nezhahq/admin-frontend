@@ -59,6 +59,7 @@ import { DataTable } from "./xui/virtulized-data-table"
 
 interface FMProps {
     wsUrl: string
+    onPick?: (path: string) => void
 }
 
 type VirtualizedTableRowProps = HTMLAttributes<HTMLTableRowElement> & {
@@ -85,6 +86,7 @@ const arraysEqual = (a: Uint8Array, b: Uint8Array) => {
 
 export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
     wsUrl,
+    onPick,
     ...props
 }) => {
     const { t } = useTranslation()
@@ -118,6 +120,12 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
             header: () => <span>{t("Actions")}</span>,
             id: "download",
             cell: ({ row }) => {
+                if (onPick) return (
+                    <Button size="sm" variant="outline" onClick={(e) => {
+                        e.stopPropagation()
+                        onPick(formatPath(currentPath + "/" + row.original.name))
+                    }}>{t("Confirm")}</Button>
+                )
                 return row.original.type == 0 ? (
                     <IconButton
                         variant="ghost"
@@ -264,7 +272,7 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
-    const [currentPath, setPath] = useState("")
+    const [currentPath, setPath] = useState(onPick ? "/" : "")
     const currentPathRef = useRef(currentPath)
     currentPathRef.current = currentPath
 
@@ -604,7 +612,7 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
                     </AlertDialogContent>
                 </AlertDialog>
                 <h1 className="text-base">{t("FileManager")}</h1>
-                <div className="ml-auto">
+                {onPick ? <Button className="ml-auto" variant="outline" size="sm" disabled={!currentPath} onClick={() => onPick(formatPath(currentPath))}>{t("Docker.op.useFolder")}</Button> : <div className="ml-auto">
                     <input
                         ref={fileInputRef}
                         type="file"
@@ -624,7 +632,7 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
                             if (fileInputRef.current) fileInputRef.current.click()
                         }}
                     />
-                </div>
+                </div>}
             </div>
             <Filepath path={currentPath} setPath={setPath} />
             <AlertDialog open={dOpen}>

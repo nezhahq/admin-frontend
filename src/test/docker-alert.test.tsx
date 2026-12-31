@@ -15,31 +15,36 @@ vi.mock("@/components/ui/select", () => ({
     SelectItem: "option", SelectContent: ({ children }: { children: ReactNode }) => <>{children}</>,
     SelectTrigger: () => null, SelectValue: () => null,
 }))
+vi.mock("@/components/xui/multi-select", () => ({
+    MultiSelect: ({ onValueChange }: { onValueChange: (ids: string[]) => void }) =>
+        <input aria-label="servers" onChange={e => onValueChange(e.target.value.split(",").filter(Boolean))} />,
+}))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); create.mockReset() })
 
 const select = (i: number, value: string) => fireEvent.change(screen.getAllByRole("combobox")[i], { target: { value } })
+const servers = (value: string) => fireEvent.change(screen.getByLabelText("servers"), { target: { value } })
 function openPicker(fetch: unknown) {
     vi.stubGlobal("fetch", fetch)
     render(<DockerAlert mutate={vi.fn()} />)
     fireEvent.click(screen.getByText("Docker.alert"))
-    select(0, "7")
+    servers("7")
 }
 
 test("switching hosts cancels a pending picker and denial discards options", async () => {
     let release!: (v: Response) => void
     const page = (name: string) => new Response(JSON.stringify({success: true, data: {
-        q: "ready", c: [{ i: "same", n: name, g: "repo" }],
+        status: "ready", containers: [{ id: "same", name, image: "repo" }],
     }}))
     const fetch = vi.fn().mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
         .mockResolvedValueOnce(page("new-target")).mockResolvedValueOnce(new Response("", {status: 403}))
     openPicker(fetch)
     select(3, "one")
-    select(0, "8")
+    servers("8")
     expect(fetch.mock.calls[0][1].signal.aborted).toBe(true)
     await screen.findByText("new-target · repo")
     await act(async () => { release(page("late-target")) })
     expect(screen.queryByText("late-target · repo")).toBeNull()
-    await act(async () => { select(0, "7") })
+    await act(async () => { servers("7") })
     expect(screen.queryByText("new-target · repo")).toBeNull()
     expect(fetch).toHaveBeenCalledTimes(3)
 })
@@ -47,7 +52,7 @@ test("switching hosts cancels a pending picker and denial discards options", asy
 test.each(["all", "specific"])("server-wide or exact name selection (%s)", async mode => {
     const specific = mode !== "all"
     const fetch = vi.fn(async () => new Response(JSON.stringify({ success: true, data: {
-        q: "ready", c: [{ n: "api", g: "api:1", i: "temporary" }, { n: "db", g: "db:2" }],
+        status: "ready", containers: [{ name: "api", image: "api:1", id: "temporary" }, { name: "db", image: "db:2" }],
     } })))
     openPicker(fetch)
     select(1,"1")
@@ -73,4 +78,22 @@ test.each(["all", "specific"])("server-wide or exact name selection (%s)", async
     await waitFor(() => expect(create).toHaveBeenCalledOnce())
     expect(create.mock.calls[0][0].rules[0]).toEqual({ type: "docker", cover: 1, duration: 60, ignore: { "7": true },
         docker: specific ? { kind: "stopped", name: "api", image: "" } : { kind: "stopped" } })
+})
+
+test.each([0,1])("saves native cover %s with multiple server IDs and no fleet-wide fetch", async cover => {
+    const request = vi.fn()
+    openPicker(request)
+    select(1,"1")
+    fireEvent.change(document.querySelector("input[name=name]")!, {target:{value:"Service"}})
+    servers("")
+    expect(screen.getByText("Docker.save").hasAttribute("disabled")).toBe(true)
+    select(0,String(cover))
+    expect(screen.getByText("Docker.save").hasAttribute("disabled")).toBe(cover === 1)
+    servers("7,8")
+    select(3,"one")
+    fireEvent.change(screen.getByLabelText("Docker.containerFilter"), {target:{value:"web"}})
+    fireEvent.click(screen.getByText("Docker.save"))
+    await waitFor(() => expect(create).toHaveBeenCalledOnce())
+    expect(create.mock.calls[0][0].rules[0]).toMatchObject({cover, ignore:{"7":true,"8":true}, docker:{name:"web"}})
+    expect(request).not.toHaveBeenCalled()
 })

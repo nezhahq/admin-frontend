@@ -7,11 +7,7 @@ const node = (id: number): NodeView => ({
     name: "edge", id, version: "v1", status: "ready", updated_at: 100,
     containers: [{ name: "web", id: "cid", image: "nginx", state: "running" }],
 })
-const wire = (id: number) => ({
-    n: "edge", i: id, v: "v1", q: "ready", a: 100,
-    c: [{ n: "web", i: "cid", g: "nginx", s: "running" }],
-})
-const batch = (nodes: unknown[], next?: number) => new Response(JSON.stringify({ success: true, data: { z: nodes, x: next } }))
+const batch = (nodes: unknown[], next?: number) => new Response(JSON.stringify({ success: true, data: { nodes, next } }))
 test.each([
     ["running", true], ["exited", false], ["paused", false], ["created", false],
     ["dead", true], ["restarting", true],
@@ -25,9 +21,9 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 test("manual refresh reuses the authorized base, a timeout clears it and shutdown stops polling", async () => {
     vi.useFakeTimers()
     let late!: (page: Response) => void
-    const fetch = vi.fn().mockResolvedValueOnce(batch([wire(7)]))
+    const fetch = vi.fn().mockResolvedValueOnce(batch([node(7)]))
         .mockImplementationOnce(() => new Promise(resolve => { late = resolve }))
-        .mockResolvedValueOnce(batch([wire(8)]))
+        .mockResolvedValueOnce(batch([node(8)]))
     vi.stubGlobal("fetch", fetch)
     const {result, unmount} = renderHook(useDockerFleet)
     const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
@@ -40,7 +36,7 @@ test("manual refresh reuses the authorized base, a timeout clears it and shutdow
     expect(result.current.busy).toBe(false)
     await tick(30000)
     expect(fetch.mock.calls[2][1].headers).toEqual({})
-    await act(async () => { late(batch([wire(7)])) })
+    await act(async () => { late(batch([node(7)])) })
     expect(result.current.nodes?.[0].id).toBe(8)
     unmount()
     await tick(60000)
@@ -48,8 +44,8 @@ test("manual refresh reuses the authorized base, a timeout clears it and shutdow
 })
 
 test("scopes identical IDs per host, revokes absent nodes and removes stale inventory", async () => {
-    const fetch = vi.fn().mockResolvedValueOnce(batch([{ ...wire(2), q: "stale" }], 2))
-        .mockResolvedValueOnce(batch([{ ...wire(3), v: "v2", c: [{...wire(3).c[0], n: "cache", s: "exited"}] }]))
+    const fetch = vi.fn().mockResolvedValueOnce(batch([{ ...node(2), status: "stale" }], 2))
+        .mockResolvedValueOnce(batch([{ ...node(3), version: "v2", containers: [{...node(3).containers![0], name: "cache", state: "exited"}] }]))
     vi.stubGlobal("fetch", fetch)
     const rows = await readFleet([node(1),node(2),node(3)], signal)
     expect(rows.map(n => n.id)).toEqual([2,3])
@@ -60,7 +56,7 @@ test("scopes identical IDs per host, revokes absent nodes and removes stale inve
     expect(fetch.mock.calls[1][1].headers["X-Nezha-Inventory"]).toBe("3:v1")
 })
 test("stale or denied replies cannot reuse cached rows", async () => {
-    const fetch = vi.fn().mockResolvedValueOnce(batch([{ ...wire(1), c: null, u: true, v: "lost" }]))
+    const fetch = vi.fn().mockResolvedValueOnce(batch([{ ...node(1), containers: null, unchanged: true, version: "lost" }]))
         .mockResolvedValueOnce(new Response("",{status:403}))
     vi.stubGlobal("fetch", fetch)
     await expect(readFleet([node(1)], signal)).rejects.toThrow()
@@ -68,8 +64,8 @@ test("stale or denied replies cannot reuse cached rows", async () => {
     expect(fetch).toHaveBeenCalledTimes(2)
 })
 test("refuses a non-advancing cursor or disabled endpoint", async () => {
-    const fetch = vi.fn().mockResolvedValueOnce(batch([wire(1)], 3))
-        .mockResolvedValueOnce(new Response(JSON.stringify({success:true,data:{d:true,z:[]}})))
+    const fetch = vi.fn().mockResolvedValueOnce(batch([node(1)], 3))
+        .mockResolvedValueOnce(new Response(JSON.stringify({success:true,data:{disabled:true,nodes:[]}})))
     vi.stubGlobal("fetch",fetch)
     await expect(readFleet([],signal)).rejects.toThrow()
     await expect(readFleet([],signal)).rejects.toThrow()

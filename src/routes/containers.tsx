@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next"
 type Entry = { host: NodeView; row: Container }
 const keyOf = ({ host, row }: Entry) => host.id + "/" + row.id
 const timestamp = (value: number) => value ? new Date(value * 1000).toLocaleString() : "—"
-const nodeLabel = { ready: "ready", offline: "offNode", error: "errNode", stale: "staleNode", pending: "pendingNode", unavailable: "noNode", disabled: "noNode" }
+const nodeLabel = { ready: "ready", offline: "offNode", error: "errNode", stale: "staleNode", pending: "pendingNode", unavailable: "noNode", disabled: "noNode", limit: "limit" }
 const states = ["running", "exited", "restarting", "paused", "created", "dead", "removing"]
 
 function Pick({ label, value, options, change }: {
@@ -36,7 +36,7 @@ function Status({ value }: { value: string }) {
         ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300"
         : ["healthy", "running", "ready"].includes(value)
         ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-        : ["starting", "restarting", "paused", "staleNode"].includes(value)
+        : ["starting", "restarting", "paused", "staleNode", "limit"].includes(value)
         ? "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
         : "bg-muted text-muted-foreground"
     return <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium", color)}>
@@ -64,7 +64,7 @@ function Details({ entry, close, register }: { entry: Entry; close: () => void; 
                     <code>{row.id.slice(0,12)}</code>
                 </DialogDescription>
             </DialogHeader>
-            <Controls key={[host.id,row.id,row.name,row.state,host.version].join("/")} host={host} row={row} register={register}>
+            <Controls key={keyOf(entry)} host={host} row={row} register={register}>
                 <dl className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3 text-xs">
                     <div className="space-y-1">
                         <dt className="text-muted-foreground">{t("Docker.image")}</dt>
@@ -143,6 +143,7 @@ export default function Containers({ server = "*" }: { server?: string }) {
     const [search, setSearch] = useState("")
     const all = nodes ?? []
     const hosts = all.filter(h => node === "*" || String(h.id) === node)
+    const incomplete = hosts.filter(h => h.status === "limit" || (h.monitoring_skipped ?? 0) > 0)
     const entries = all.flatMap(host => (host.containers ?? []).map(row => ({ host, row })))
     const selectedRow = entries.find(e => keyOf(e) === selected)
     const query = search.trim().toLowerCase()
@@ -167,7 +168,7 @@ export default function Containers({ server = "*" }: { server?: string }) {
     const changeTab = (v: string) => { setTab(v); setPage(0) }
     const clear = () => { setNode("*"); setState("*"); setSearch(""); setPage(0) }
     const label = (key: string) => t("Docker." + key)
-    const message = !hosts.length ? "nodata"
+    const message = !hosts.length ? "nodata" : hosts.some(h => h.status === "limit") ? "partial"
         : !hosts.some(h => h.status === "ready") ? "noCurrent" : !hosts.some(h => h.containers?.length) ? "empty" : "noMatch"
     return <main className="mx-auto px-3 pt-6">
         <Visibility />
@@ -198,6 +199,12 @@ export default function Containers({ server = "*" }: { server?: string }) {
                         <Icon className={cn("size-5 shrink-0",color)} />
                     </button>)}
             </div>
+            {incomplete.length > 0 && <div role="alert" className="mt-4 space-y-1 rounded-md bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+                {incomplete.map(h => <p key={h.id}>
+                    {h.name} #{h.id} · {h.status === "limit" && label("partial")}{" "}
+                    {!!h.monitoring_skipped && t("Docker.skipped", { total: h.monitoring_skipped })}
+                </p>)}
+            </div>}
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
                 <div className="inline-flex gap-0.5 rounded-lg bg-muted p-1">
                     {["list","hosts"].map(key =>
