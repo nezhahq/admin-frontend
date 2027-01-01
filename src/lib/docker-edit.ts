@@ -1,4 +1,4 @@
-import { isMap, isScalar, isSeq, parseDocument } from "yaml"
+import { isMap, isScalar, isSeq, parseDocument, stringify } from "yaml"
 
 const fields = [
     "container_name",
@@ -62,7 +62,7 @@ function pack(key: Field, [a, b, c, d]: string[]) {
 export function readDraft(text: string, service?: string) {
     const doc = service ? parseDocument(text, { intAsBigInt: true, logLevel: "silent" }) : undefined
     const node = doc?.getIn(["services", service])
-    if (doc && (doc.errors.length || !isMap(node) || node.anchor || node.has("<<"))) return
+    if (doc && (doc.errors.length || !isMap(node) || node.anchor || node.has("<<") || !node.range)) return
     const svc = isMap(node) ? node : undefined
     const spec = doc ? undefined : JSON.parse(text)
     if (!doc && (!spec || fields.some((k) => spec[k] === undefined))) return
@@ -118,13 +118,17 @@ export function readDraft(text: string, service?: string) {
                 }
         }
     }
-    // Always write from the initial document so reverting one field restores its original syntax.
-    function write(next: Values) {
-        const changed = fields.filter(k => !locked.has(k) && next[k] !== values[k] &&
+    function changes(next: Values) {
+        return fields.filter(k => !locked.has(k) && next[k] !== values[k] &&
             JSON.stringify(next[k]) !== JSON.stringify(values[k]))
+    }
+    // Always write from the initial document so reverting one field restores its original syntax.
+    function write(next: Values, changed = changes(next)) {
         if (!changed.length) return text
-        const output = doc?.clone()
-        const target = output?.getIn(["services", service])
+        // Re-serializing the document can turn another service's octal 0440 into 440.
+        // The parser's value ranges leave tags such as !override in the source.
+        const edits: { start: number; end: number; value: string }[] = []
+        const eol = text.includes("\r\n") ? "\r\n" : "\n"
         const run = spec && { ...spec }
         for (const k of changed) {
             const rows = next[k]
@@ -140,24 +144,39 @@ export function readDraft(text: string, service?: string) {
                 : rows[0][0]
             if (run) {
                 run[k] = value
-            } else if (output && isMap(target)) {
-                const old = target.get(k, true)
-                if (k === "environment" && isMap(old)) value = Object.fromEntries(rows)
-                if (value === "" || (!rows.length && !old)) target.delete(k)
-                else {
-                    const updated = output.createNode(value)
-                    if (isScalar(old) || isMap(old) || isSeq(old)) {
-                        updated.tag = old.tag
-                        updated.comment = old.comment
-                        updated.commentBefore = old.commentBefore
-                    }
-                    target.set(k, updated)
-                }
+                continue
             }
+            if (!svc?.range) throw new Error("Use source editor")
+            const old = svc.get(k, true)
+            if (k === "environment" && isMap(old)) value = Object.fromEntries(rows)
+            const literal = typeof value === "string" && !svc.flow
+                ? stringify(value, { version: "1.1", lineWidth: 0 }).trimEnd()
+                : JSON.stringify(value)
+            let at = svc.range[0]
+            let removeTo: number | undefined
+            if (old) {
+                if (!(isScalar(old) || isSeq(old) || isMap(old)) || !old.range) throw new Error("Use source editor")
+                const [start, end, tail] = old.range
+                if (value !== "") {
+                    edits.push({ start, end, value: literal + (text[end - 1] === "\n" ? eol : "") })
+                    continue
+                }
+                const key = svc.items.find(p => isScalar(p.key) && p.key.value === k)?.key
+                if (!isScalar(key) || !key.range) throw new Error("Use source editor")
+                at = key.range[0]
+                removeTo = tail
+            }
+            // Inserting or removing a whole key requires a simple block mapping.
+            const line = text.lastIndexOf("\n", at) + 1
+            const indent = text.slice(line, at)
+            if (svc.flow || !/^ +$/.test(indent)) throw new Error("Use source editor")
+            edits.push({ start: line, end: removeTo ?? line, value: old ? "" : indent + k + ": " + literal + eol })
         }
-        if (!output) return JSON.stringify(run)
-        const yaml = output.toString({ lineWidth: 0 })
-        return text.includes("\r\n") ? yaml.replace(/\n/g, "\r\n") : yaml
+        if (run) return JSON.stringify(run)
+        let yaml = text
+        for (const { start, end, value } of edits.sort((a,b) => b.start - a.start || b.end - a.end))
+            yaml = yaml.slice(0, start) + value + yaml.slice(end)
+        return yaml
     }
-    return { values, locked, write }
+    return { values, locked, write, changes }
 }

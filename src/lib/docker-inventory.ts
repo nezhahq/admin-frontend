@@ -1,6 +1,8 @@
 import { csrfHeaders, FetcherMethod } from "@/api/api"
 import { inventory, watchDockerViews } from "./docker-keys"
 
+export class DockerRequestRejected extends Error {}
+
 // Avoid redirects, shared caches and error strings derived from private bodies.
 export async function dockerRequest<T>(path: string, signal: AbortSignal, headers: Record<string,string> = {}, body?: object): Promise<T> {
     const response = await fetch(path, {
@@ -10,6 +12,9 @@ export async function dockerRequest<T>(path: string, signal: AbortSignal, header
         body: JSON.stringify(body),
     })
     const result = response.ok && await response.json()
+    // The Dashboard may return localized denials in a successful HTTP envelope.
+    if (response.status === 401 || response.status === 403 || result?.success === false)
+        throw new DockerRequestRejected()
     if (result.success !== true || signal.aborted) throw new Error("Unavailable")
     return result.data
 }

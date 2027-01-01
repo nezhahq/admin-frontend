@@ -1,5 +1,5 @@
 import { inventory } from "@/lib/docker-keys"
-import { dockerRequest, acceptPage, observeDocker, type Inventory } from "@/lib/docker-inventory"
+import { DockerRequestRejected, dockerRequest, acceptPage, observeDocker, type Inventory } from "@/lib/docker-inventory"
 import { useEffect, useRef, useState } from "react"
 
 export type NodeView = Inventory & { id: number; name: string }
@@ -37,15 +37,23 @@ export async function readFleet(previous: NodeView[], signal: AbortSignal): Prom
     return result
 }
 
-export function useDockerFleet() {
+export function useDockerFleet(paused = false) {
     const [nodes, setNodes] = useState<NodeView[] | null>()
     const [busy, setBusy] = useState(false)
     const [updated, setUpdated] = useState<Date>()
     const refresh = useRef<() => void>(() => {})
     useEffect(() => {
+        if (paused) {
+            setNodes(null)
+            setUpdated(undefined)
+            return
+        }
         const observer = observeDocker<NodeView[]>((signal, previous) => {
             setBusy(true)
-            return readFleet(previous ?? [], signal)
+            return readFleet(previous ?? [], signal).catch(error => {
+                if (error instanceof DockerRequestRejected) return []
+                throw error
+            })
         }, rows => {
             setNodes(rows)
             setUpdated(rows ? new Date() : undefined)
@@ -53,6 +61,6 @@ export function useDockerFleet() {
         }, 30000, 15000)
         refresh.current = observer.refresh
         return observer.close
-    }, [])
+    }, [paused])
     return { nodes, updated, busy, refresh: () => { refresh.current() } }
 }

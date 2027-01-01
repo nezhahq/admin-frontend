@@ -53,7 +53,7 @@
             "projectService": "Project / Service",
             "affected": "Current containers in scope",
             "replicas": "Current → target replicas",
-            "impact": "Apply the merged configuration to this service now. Changes to other services are saved to disk only. Stopped replicas may start. Recreation discards writable-layer data. No build or image pull.",
+            "impact": "Apply the merged configuration to this service now. Edits affecting other services are rejected. Stopped replicas may start. Recreation discards writable-layer data. No build or image pull.",
             "applyYaml": "Save and apply",
             "stoppedOnly": "Deletion requires a stopped container",
             "expired": "Preview expired. Preview again.",

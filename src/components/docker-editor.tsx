@@ -66,22 +66,28 @@ export function DockerEditor({ host, service, workDir, compose, text, change }: 
     const update = (key: Field, rows: string[][]) => {
         if (!form) return
         const next: Values = { ...form.values, [key]: rows }
+        const changed = form.changes(next)
+        // Compose resolves untouched fields. A policy-only Run edit skips recreation.
+        const check = (field: Field) => compose ? changed.includes(field) : changed.some(k => k !== "restart")
         const valid =
-            !next.environment.some(([k]) => !k || k.includes("=")) &&
-            new Set(next.environment.map(([k]) => k)).size === next.environment.length &&
-            next.ports.every(([, port, target]) =>
+            (!check("environment") || (
+                !next.environment.some(([k]) => !k || k.includes("=")) &&
+                new Set(next.environment.map(([k]) => k)).size === next.environment.length
+            )) &&
+            (!check("ports") || next.ports.every(([, port, target]) =>
                 [port, target].every((p) => /^\d+$/.test(p) && +p > 0 && +p <= 65535),
-            ) &&
+            )) &&
             !invalidRunPath(next.volumes) &&
-            next.volumes.every(
+            (!check("volumes") || next.volumes.every(
                 ([a, b]) => a && b.startsWith("/") && !a.includes(":") && !b.includes(":"),
-            ) &&
+            )) &&
             (compose || (!!next.container_name[0][0] && !!next.image[0][0]))
         setForm({ ...form, values: next })
         try {
-            change(form.write(next), valid)
+            change(form.write(next, changed), valid)
         } catch {
-            change(base, false)
+            setForm(undefined)
+            toast.error(l("rawOnly"))
         }
     }
     const set = (key: Field, i: number, j: number, v: string) => {
@@ -114,10 +120,11 @@ export function DockerEditor({ host, service, workDir, compose, text, change }: 
                     wsUrl={picker.url}
                     className="space-y-3"
                     onPick={(path) => {
+                        pick(undefined)
+                        if (!path.startsWith("/")) return toast.error(l("browseFailed"))
                         const relative = pathType(values.volumes[index]) !== "absolute"
                         const source = baseDir && relative ? mountPath(baseDir, path, true) : path
                         set("volumes", index, 0, compose ? source.replace(/\$/g, () => "$$") : source)
-                        pick(undefined)
                     }}
                 />
                 </DialogContent>

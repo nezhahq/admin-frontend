@@ -48,13 +48,16 @@ function origin(row: Container) {
     return row.compose ? "Compose" : row.compose === false ? "Docker Run" : null
 }
 
-function Details({ entry, close, register }: { entry: Entry; close: () => void; register: RegisterConfirmation }) {
+function Details({ entry, close, register, paused }: { entry: Entry; close: () => void; register: RegisterConfirmation; paused: boolean }) {
     const { t } = useTranslation()
     const { row, host } = entry
     const health = currentHealth(row)
     return <Dialog open onOpenChange={open => { if (!open) close() }}>
         <DialogContent className="max-h-[94dvh] max-w-[650px] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-t-2xl px-4 py-5 max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 sm:px-6">
-            <DialogHeader className="min-w-0 border-b pb-4 text-left">
+            {paused ? <DialogHeader>
+                <DialogTitle>{t("Docker.failed")}</DialogTitle>
+                <DialogDescription>{t("Docker.refreshNote")}</DialogDescription>
+            </DialogHeader> : <DialogHeader className="min-w-0 border-b pb-4 text-left">
                 <DialogTitle className="flex flex-wrap items-center gap-2 break-all pr-6">
                     <Box className="size-5 shrink-0" />{row.name}<Status value={row.state} />
                 </DialogTitle>
@@ -63,8 +66,8 @@ function Details({ entry, close, register }: { entry: Entry; close: () => void; 
                     <span className="rounded border px-1.5 py-0.5">{origin(row) ?? t("Docker.op.unknown")}</span>
                     <code>{row.id.slice(0,12)}</code>
                 </DialogDescription>
-            </DialogHeader>
-            <Controls key={keyOf(entry)} host={host} row={row} register={register}>
+            </DialogHeader>}
+            <Controls key={keyOf(entry)} host={host} row={row} register={register} paused={paused}>
                 <dl className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3 text-xs">
                     <div className="space-y-1">
                         <dt className="text-muted-foreground">{t("Docker.image")}</dt>
@@ -131,11 +134,12 @@ function HostRow({ host }: { host: NodeView }) {
     </div>
 }
 
-export default function Containers({ server = "*" }: { server?: string }) {
+export default function Containers({ server = "*", paused = false }: { server?: string; paused?: boolean }) {
     const { t } = useTranslation()
-    const { nodes, busy, updated, refresh } = useDockerFleet()
+    const { nodes: inventory, busy, updated, refresh } = useDockerFleet(paused)
+    const nodes = paused ? null : inventory
     const { register, notices } = useControlReceipts(nodes)
-    const [selected, setSelected] = useState("")
+    const [selected, setSelected] = useState<Entry>()
     const [page, setPage] = useState(0)
     const [tab, setTab] = useState("list")
     const [node, setNode] = useState(server)
@@ -145,7 +149,7 @@ export default function Containers({ server = "*" }: { server?: string }) {
     const hosts = all.filter(h => node === "*" || String(h.id) === node)
     const incomplete = hosts.filter(h => h.status === "limit" || (h.monitoring_skipped ?? 0) > 0)
     const entries = all.flatMap(host => (host.containers ?? []).map(row => ({ host, row })))
-    const selectedRow = entries.find(e => keyOf(e) === selected)
+    const selectedRow = nodes === null ? selected : selected && entries.find(e => keyOf(e) === keyOf(selected))
     const query = search.trim().toLowerCase()
     const filtered = entries.filter(({ host, row }) =>
         (node === "*" || String(host.id) === node) &&
@@ -163,7 +167,7 @@ export default function Containers({ server = "*" }: { server?: string }) {
         { key: "reporting", value: reporting + " / " + all.length, icon: Server, color: "text-blue-600 dark:text-blue-400" },
     ]
     useEffect(() => {
-        if (selected && !selectedRow) setSelected("")
+        if (selected && !selectedRow) setSelected(undefined)
     }, [selected, selectedRow])
     const changeTab = (v: string) => { setTab(v); setPage(0) }
     const clear = () => { setNode("*"); setState("*"); setSearch(""); setPage(0) }
@@ -171,7 +175,7 @@ export default function Containers({ server = "*" }: { server?: string }) {
     const message = !hosts.length ? "nodata" : hosts.some(h => h.status === "limit") ? "partial"
         : !hosts.some(h => h.status === "ready") ? "noCurrent" : !hosts.some(h => h.containers?.length) ? "empty" : "noMatch"
     return <main className="mx-auto px-3 pt-6">
-        <Visibility />
+        {!paused && <Visibility />}
         {notices}
         <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
@@ -184,7 +188,7 @@ export default function Containers({ server = "*" }: { server?: string }) {
                 {updated && <span className="hidden text-xs text-muted-foreground sm:block" title={label("refreshNote")}>
                     {label("synced")} {updated.toLocaleTimeString()}
                 </span>}
-                <Button size="sm" variant="outline" disabled={busy} onClick={refresh}><RefreshCw className={busy ? "animate-spin" : ""} />{label("sync")}</Button>
+                <Button size="sm" variant="outline" disabled={paused || busy} onClick={refresh}><RefreshCw className={busy ? "animate-spin" : ""} />{label("sync")}</Button>
             </div>
         </div>
         {!nodes ? <div role="status" className="my-6 rounded-lg border p-8 text-center text-muted-foreground">
@@ -239,7 +243,7 @@ export default function Containers({ server = "*" }: { server?: string }) {
                         <TableHead className="w-7 p-0"><span className="sr-only">{label("details")}</span></TableHead>
                     </TableRow></TableHeader>
                     <TableBody>{filtered.slice(offset,offset+15).map(e =>
-                        <InventoryRow key={keyOf(e)} entry={e} open={() => setSelected(keyOf(e))} />)}</TableBody>
+                        <InventoryRow key={keyOf(e)} entry={e} open={() => setSelected({ row:e.row, host:{...e.host, containers:null} })} />)}</TableBody>
                 </Table>}
                 {tab === "hosts" && hosts.slice(offset,offset+15).map(h => <HostRow host={h} key={h.id} />)}
                 {!count && <div role="status" className="flex flex-col items-center gap-2 py-10 text-muted-foreground">
@@ -255,7 +259,7 @@ export default function Containers({ server = "*" }: { server?: string }) {
                     <Button aria-label={label("next")} size="sm" variant="outline" disabled={index+1===pageCount} onClick={() => setPage(index+1)}><ChevronRight /></Button>
                 </div> : <span>{label("refreshNote")}</span>}
             </div>
-            {selectedRow && <Details entry={selectedRow} register={register} close={() => setSelected("")} />}
         </>}
+        {selectedRow && <Details entry={selectedRow} register={register} paused={nodes === null} close={() => setSelected(undefined)} />}
     </main>
 }

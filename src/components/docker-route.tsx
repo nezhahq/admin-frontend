@@ -3,18 +3,18 @@ import { watchDockerViews } from "@/lib/docker-keys"
 import { lazy, Suspense, useEffect, useState, type ComponentType } from "react"
 import { SWRConfig } from "swr"
 import { Navigate, useSearchParams } from "react-router-dom"
-import { useDockerEnabled } from "./docker-entry"
+import { useDockerAvailability, useDockerEnabled } from "./docker-entry"
 
 const Fleet = lazy(() => import("@/routes/containers"))
 
 export function DockerRoute() {
-    const enabled = useDockerEnabled()
+    const enabled = useDockerAvailability()
     const { profile: user } = useAuth()
     const [params] = useSearchParams()
     const requested = params.get("server") || ""
     const server = /^[1-9]\d*$/.test(requested) ? requested : "*"
-    if (!enabled || !user) return <Navigate to="/dashboard" replace />
-    return <Suspense fallback={null}><Fleet key={[user.id, user.role, server].join("/")} server={server} /></Suspense>
+    if (enabled === false || !user) return <Navigate to="/dashboard" replace />
+    return <Suspense fallback={null}><Fleet key={[user.id, user.role, server].join("/")} server={server} paused={!enabled} /></Suspense>
 }
 
 // Discard the private SWR cache, editors and selection together on a session

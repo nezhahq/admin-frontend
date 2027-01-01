@@ -2,14 +2,23 @@ import { mountPath, readDraft } from "@/lib/docker-edit"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { Controls } from "@/components/docker-control"
+import { DockerRoute } from "@/components/docker-route"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { parse } from "yaml"
 import Containers from "@/routes/containers"
 import type { NodeView } from "@/hooks/useDockerFleet"
 
 const createFM = vi.hoisted(() => vi.fn())
+const settings = vi.hoisted(() => ({ data: {config: {docker_visibility:"hidden"}}, error:false }))
+vi.mock("swr", () => ({default: () => settings}))
 vi.mock("@/api/fm", () => ({ createFM }))
 vi.mock("@/components/fm", () => ({
     FMComponent: ({ onPick }: { onPick: (path: string) => void }) =>
-        <button onClick={() => onPick("/srv/new")}>Choose</button>,
+        <>
+            <button onClick={() => onPick("/srv/new")}>Choose</button>
+            <button onClick={() => onPick("data")}>Relative</button>
+            <button onClick={() => onPick("/opt/agent/data")}>Absolute</button>
+        </>,
 }))
 
 const fetcher = vi.fn()
@@ -32,6 +41,8 @@ const row = { name: "web", id: "123", image: "image", state: "running" }
 const preview = { code: "preview", token: "one-use" }
 const button = (key: string) => screen.getByRole("button", { name: "Docker.op." + key })
 beforeEach(() => {
+    settings.data.config.docker_visibility="hidden"
+    settings.error=false
     auth.profile = { id: 1, role: 0 }
     vi.stubGlobal("location", { protocol: "http:", hostname: "127.0.0.1" })
     vi.stubGlobal("fetch", request)
@@ -444,7 +455,7 @@ test.each([0, 1])("a delayed picker follows the selected mount or cancels after 
     else expect(saved).not.toContain("/conf")
 })
 
-test.each(["failed", "removed", "account"])("a Compose receipt follows authorization after %s refresh", async mode => {
+test.each(["failed", "removed", "account", "offline"])("a Compose receipt follows authorization after %s refresh", async mode => {
     const current = { ...host, containers: [{ ...row, compose: true }] }
     fleet.nodes = [current]
     const view = render(<Containers />)
@@ -458,6 +469,7 @@ test.each(["failed", "removed", "account"])("a Compose receipt follows authoriza
     await click("checkYaml")
     fireEvent.click(button("applyYaml"))
     fleet.nodes = mode === "removed" ? [] : null
+    if (mode === "offline") fleet.nodes = [{ ...current, status:"offline", manage:undefined, containers:null }]
     if (mode === "account") auth.profile = { id: 2, role: 0 }
     view.rerender(<Containers />)
     await act(async () => deliver({ code: "uncertain" }))
@@ -465,5 +477,154 @@ test.each(["failed", "removed", "account"])("a Compose receipt follows authoriza
     fleet.nodes = [current]
     auth.profile = { id: 1, role: 0 }
     view.rerender(<Containers />)
-    expect(!!screen.queryByText(/Docker\.op\.uncertain/)).toBe(mode === "failed")
+    expect(!!screen.queryByText(/Docker\.op\.uncertain/)).toBe(mode === "failed" || mode === "offline")
+})
+
+const runSpec = { container_name:"web", image:"demo", network_mode:"bridge", restart:"no", volumes:["/old:/data"], environment:[], ports:{} }
+test.each(["compose","run"])("%s only rebases an absolute picker result", async action => {
+    const compose = action === "compose"
+    const yaml = compose ? "services:\n  web:\n    volumes: [./old:/data]\n" : JSON.stringify(runSpec)
+    fetcher.mockResolvedValueOnce({ ...source, compose, yaml, service:compose ? "web":undefined, work_dir:"/srv/web" })
+    createFM.mockResolvedValue({session_id:"pick"})
+    render(<Controls host={host} row={{ ...row, compose }}>info</Controls>)
+    await click(action)
+    await click("browse")
+    fireEvent.click(screen.getByText("Relative"))
+    expect(screen.getByDisplayValue(compose ? "./old":"/old")).toBeTruthy()
+    await click("browse")
+    fireEvent.click(screen.getByText("Absolute"))
+    const path = (screen.getByLabelText("Docker.op.hostPath") as HTMLInputElement).value
+    expect(compose ? mountPath("/srv/web",path,false) : path).toBe("/opt/agent/data")
+})
+
+test("image edits preserve a sibling config's octal mode and source bytes", () => {
+    const text = "services:\r\n  api:\r\n    image: demo # old\r\n  worker:\r\n    configs:\r\n      - source: settings\r\n        mode: 0440\r\n"
+    const draft = readDraft(text, "api")!
+    const saved = draft.write({ ...draft.values, image: [["demo:v2"]] })
+    const worker = (src: string) => parse(src, {version:"1.1"}).services.worker
+    expect(worker(saved)).toEqual(worker(text))
+    expect(saved).toBe(text.replace("image: demo", "image: demo:v2"))
+})
+
+test("confirmation on another server keeps an unread result", async () => {
+    let deliver!: (r: unknown) => void
+    fetcher.mockImplementationOnce(() => new Promise(resolve => { deliver = resolve })).mockResolvedValueOnce({code:"done"})
+    fleet.nodes = [{ ...host, containers:[row] }, { ...host, id:2, containers:[{...row,name:"second"}] }]
+    render(<Containers />)
+    fireEvent.click(screen.getByText("web"))
+    await click("restart")
+    fireEvent.click(button("apply"))
+    fireEvent.click(screen.getByText("Close"))
+    fireEvent.click(screen.getByText("second"))
+    await click("restart")
+    await act(async () => deliver({code:"uncertain"}))
+    await click("apply")
+    expect(screen.getByText(/#1 .*uncertain/)).toBeTruthy()
+    expect(screen.getByText(/#2 .*done/)).toBeTruthy()
+})
+
+test.each(["run","compose"])("%s preview timeout preserves the draft and original revision", async action => {
+    vi.useFakeTimers()
+    const compose = action==="compose"
+    fetcher.mockResolvedValueOnce({ ...source, compose, yaml:compose ? source.yaml:JSON.stringify(runSpec) })
+        .mockImplementationOnce((_, __, ___, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error()))))
+        .mockResolvedValueOnce({ code:"conflict" })
+    render(<Controls host={host} row={{ ...row, compose }}>info</Controls>)
+    await click(action)
+    if (!compose) fireEvent.click(screen.getByText("JSON"))
+    const next = compose ? "services: { web: {} }" : JSON.stringify({...runSpec,image:"new"})
+    fireEvent.change(screen.getByRole("textbox"),{target:{value:next}})
+    fireEvent.click(button("checkYaml"))
+    await act(async () => { await vi.advanceTimersByTimeAsync(25000) })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(screen.getByDisplayValue(next)).toBeTruthy()
+    await click("checkYaml")
+    expect(fetcher.mock.calls[2][2]).toEqual(fetcher.mock.calls[1][2])
+    expect(fetcher.mock.calls[2][2]).toMatchObject({revision:source.revision, yaml:next})
+    expect(screen.getByRole("status").textContent).toContain("conflict")
+    expect(screen.queryByText("Docker.op.applyYaml")).toBeNull()
+})
+
+test.each(["disabled","logout","permission","failed page"])("settings refresh pauses the editor before %s", async loss => {
+    const page = () => <MemoryRouter initialEntries={["/dashboard/containers"]}><Routes>
+        <Route path="/dashboard/containers" element={<DockerRoute />} />
+        <Route path="/dashboard" element={<div>redirect</div>} />
+    </Routes></MemoryRouter>
+    const initial = [{ ...host, containers:[{ ...row,compose:true }] }]
+    fleet.nodes = initial
+    const view = render(page())
+    fireEvent.click(await screen.findByText("web"))
+    fetcher.mockResolvedValueOnce(source)
+    await click("compose")
+    fireEvent.change(screen.getByRole("textbox"),{target:{value:"private"}})
+    if (loss==="failed page") fleet.nodes = null
+    else settings.error = true
+    view.rerender(page())
+    expect(screen.queryByText("redirect")).toBeNull()
+    expect(screen.queryByDisplayValue("private")).toBeNull()
+    expect(screen.queryByText("web")).toBeNull()
+    settings.error = false
+    fleet.nodes = initial
+    view.rerender(page())
+    expect(screen.getByDisplayValue("private")).toBeTruthy()
+    if (loss==="disabled") settings.data.config.docker_visibility=""
+    if (loss==="logout") auth.profile=undefined
+    if (loss==="permission") fleet.nodes=[{ ...initial[0],can_edit:false }]
+    if (loss==="failed page") fleet.nodes=[]
+    view.rerender(page())
+    expect(screen.queryByDisplayValue("private")).toBeNull()
+    if (loss==="disabled" || loss==="logout") expect(screen.getByText("redirect")).toBeTruthy()
+})
+
+test("an uncertain preview is retryable but an uncertain execution is final", async () => {
+    fetcher.mockResolvedValueOnce(source).mockResolvedValueOnce({code:"uncertain"})
+        .mockResolvedValueOnce({...preview,compose:true,project:"shop",service:"web",replicas:1,affected:["web"]})
+        .mockRejectedValueOnce(new Error("timeout"))
+    render(<Controls host={host} row={{...row,compose:true}}>info</Controls>)
+    await click("compose")
+    fireEvent.change(screen.getByRole("textbox"),{target:{value:"draft"}})
+    await click("checkYaml")
+    expect(screen.getByDisplayValue("draft")).toBeTruthy()
+    await click("checkYaml")
+    await click("applyYaml")
+    expect(screen.getByRole("status").textContent).toContain("uncertain")
+    expect(screen.queryByText("Docker.op.applyYaml")).toBeNull()
+    expect(fetcher).toHaveBeenCalledTimes(4)
+})
+
+test.each([403,200])("an authorization error (%i) during preview clears the draft", async status => {
+    fetcher.mockResolvedValueOnce(source)
+    render(<Controls host={host} row={{...row,compose:true}}>info</Controls>)
+    await click("compose")
+    fireEvent.change(screen.getByRole("textbox"),{target:{value:"draft"}})
+    request.mockResolvedValueOnce(new Response(JSON.stringify({success:false,error:"权限不足"}),{status}))
+    await click("checkYaml")
+    expect(screen.queryByDisplayValue("draft")).toBeNull()
+    fireEvent.click(button("back"))
+    expect(screen.queryByDisplayValue("draft")).toBeNull()
+    expect(button("compose")).toBeTruthy()
+})
+
+test.each(["","0"])("an unchanged dynamic host port %s allows only policy changes", async HostPort => {
+    const spec = {...runSpec,ports:{"80/tcp":[{HostIp:"",HostPort}]}}
+    fetcher.mockResolvedValueOnce({code:"source",revision:source.revision,yaml:JSON.stringify(spec)})
+    render(<Controls host={host} row={{...row,compose:false}}>info</Controls>)
+    await click("run")
+    fireEvent.change(screen.getByDisplayValue("no"), {target:{value:"always"}})
+    expect(button("checkYaml").hasAttribute("disabled")).toBe(false)
+    fireEvent.change(screen.getByDisplayValue("demo"), {target:{value:"changed"}})
+    expect(button("checkYaml").hasAttribute("disabled")).toBe(true)
+    fireEvent.change(screen.getByLabelText("Docker.op.hostPort"), {target:{value:"8000"}})
+    expect(button("checkYaml").hasAttribute("disabled")).toBe(false)
+})
+
+test("locked mixed mounts stay untouched when changing the image", async () => {
+    const yaml = "services:\n  web:\n    image: demo\n    volumes:\n      - /srv/data:${DATA_TARGET}\n      - { type: volume, source: logs, target: /logs }\n"
+    fetcher.mockResolvedValueOnce({...source,service:"web",yaml})
+    render(<Controls host={host} row={{...row,compose:true}}>info</Controls>)
+    await click("compose")
+    fireEvent.change(screen.getByDisplayValue("demo"), {target:{value:"changed"}})
+    expect(button("checkYaml").hasAttribute("disabled")).toBe(false)
+    await click("yaml")
+    expect((screen.getByLabelText("Compose YAML") as HTMLTextAreaElement).value).toBe(yaml.replace("demo","changed"))
 })

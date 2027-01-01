@@ -8,6 +8,19 @@ const node = (id: number): NodeView => ({
     containers: [{ name: "web", id: "cid", image: "nginx", state: "running" }],
 })
 const batch = (nodes: unknown[], next?: number) => new Response(JSON.stringify({ success: true, data: { nodes, next } }))
+test("settings revalidation requires a fresh authorized fleet and a denial clears the previous one", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(batch([node(1)])).mockResolvedValueOnce(new Response("",{status:403}))
+    vi.stubGlobal("fetch",fetch)
+    const {result, rerender} = renderHook((paused:boolean) => useDockerFleet(paused),{initialProps:false})
+    await act(async () => {})
+    expect(result.current.nodes?.[0].id).toBe(1)
+    rerender(true)
+    expect(result.current.nodes).toBeNull()
+    rerender(false)
+    await act(async () => {})
+    expect(result.current.nodes).toEqual([])
+    expect(fetch.mock.calls[1][1].headers).toEqual({})
+})
 test.each([
     ["running", true], ["exited", false], ["paused", false], ["created", false],
     ["dead", true], ["restarting", true],

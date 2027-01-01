@@ -11,7 +11,12 @@ if (i18n.isInitialized) register()
 else i18n.on("initialized", register)
 
 // Subscribe to Root's existing settings cache. Never probe an old panel.
-export function useDockerEnabled() {
+export function useDockerAvailability() {
     const { data, error } = useSWR<{ config?: { docker_visibility?: string } }>("/api/v1/setting", null)
-    return !error && !!data?.config?.docker_visibility
+    if (!data?.config?.docker_visibility) return false
+    return error ? undefined : true
+}
+
+export function useDockerEnabled() {
+    return useDockerAvailability() === true
 }

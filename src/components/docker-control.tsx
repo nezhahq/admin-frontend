@@ -1,7 +1,7 @@
 import { Pencil, Play, RotateCcw, Square, Trash2 } from "lucide-react"
 import { invalidateDockerViews, watchDockerViews } from "@/lib/docker-keys"
 import { FetcherMethod, fetcher } from "@/api/api"
-import { dockerRequest } from "@/lib/docker-inventory"
+import { DockerRequestRejected, dockerRequest } from "@/lib/docker-inventory"
 import { DockerEditor } from "./docker-editor"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -67,15 +67,19 @@ export function useControlReceipts(nodes: NodeView[] | null | undefined) {
     const user = profile?.role === 0 ? profile.id : undefined
     useEffect(() => {
         setItems(old => {
-            const next = old.filter(r => r.user === user && (document.hidden || !nodes || allowed(r.node)))
+            const next = old.filter(r => r.user === user && (document.hidden || !nodes || nodes.some(n =>
+                n.id === r.node && n.status !== "disabled" && (n.status !== "ready" || n.manage))))
             return next.length === old.length ? old : next
         })
-    }, [allowed, nodes, user])
+    }, [nodes, user])
     const register: RegisterConfirmation = ({ host, row }, action) => {
         if (!user || !allowed(host.id) || document.hidden || items.some(r => !r.code && r.node === host.id) ||
             items.filter(r => !r.code).length >= 8) return
         const receipt = { seq: ++seq.current, user, node: host.id, target: row.id.slice(0, 12), action, code: "" }
-        setItems(old => [receipt, ...old.filter(r => !r.code)])
+        setItems(old => {
+            let completed = 0
+            return [receipt, ...old.filter(r => !r.code || ++completed <= 8)]
+        })
         return code => setItems(old => old.map(r => r === receipt ? { ...r, code } : r))
     }
     const notices = !document.hidden && items.filter(r => r.user === user && allowed(r.node)).map(r =>
@@ -104,7 +108,7 @@ export function canManage(target: Target, role?: number) {
     return !readOnlyReason(target, role)
 }
 
-export function Controls({ host, row, children, register }: Target & { children: ReactNode; register?: RegisterConfirmation }) {
+export function Controls({ host, row, children, register, paused }: Target & { children: ReactNode; register?: RegisterConfirmation; paused?: boolean }) {
     const { t } = useTranslation()
     const { profile } = useAuth()
     const label = (k: string) => t("Docker.op." + k)
@@ -132,10 +136,10 @@ export function Controls({ host, row, children, register }: Target & { children:
     const executing = preview || direct
     const valid = !edit || source?.yaml && source.valid !== false && source.yaml !== source.original && withinLimit(source.yaml)
 
-    function finish(code: string) {
-        if (code === "expired" && source) {
+    function finish(code: string, preserveDraft = code === "expired") {
+        if (preserveDraft && source) {
             show(undefined)
-            toast.error(label("expired"))
+            toast.error(label(code))
             return
         }
         setSource(undefined)
@@ -163,6 +167,14 @@ export function Controls({ host, row, children, register }: Target & { children:
             document.removeEventListener("visibilitychange", reset)
         }
     }, [reason, profile?.id, host.id, row.id, row.name, editReason, editBlocked, row.state, row.compose])
+    useEffect(() => {
+        if (!paused) return
+        cancel()
+        setBusy(false)
+        show(undefined)
+        type("")
+        if (!source) choose("")
+    }, [paused, source])
     useEffect(() => {
         if (!preview || busy) return
         const timer = window.setInterval(() => {
@@ -226,6 +238,7 @@ export function Controls({ host, row, children, register }: Target & { children:
             report?.(code)
             if (seq !== request.current || document.hidden) return
             if (executing || result.code !== "preview") {
+                if (!executing && draft && code === "uncertain") return finish("unavailable", true)
                 if (!preview && next==="run" && code==="refused" && draft) return show({code})
                 if (!preview && code === "refused" && composeReasons.has(result.reason ?? "")) {
                     if (result.reason !== "compose_yaml" && result.reason !== "compose_cli") setSource(undefined)
@@ -237,14 +250,17 @@ export function Controls({ host, row, children, register }: Target & { children:
             until.current = deadline
             tick(Math.ceil((deadline - Date.now()) / 1000))
             show(result)
-        } catch {
+        } catch (error) {
             report?.("uncertain")
-            if (seq === request.current) finish(executing ? "uncertain" : "unavailable")
+            if (seq !== request.current) return
+            if (executing) finish("uncertain")
+            else finish("unavailable", !!draft && !(error instanceof DockerRequestRejected))
         } finally {
             clearTimeout(timeout)
             if (seq === request.current) { setBusy(false); type("") }
         }
     }
+    if (paused) return null
     if (reason) return <>{children}<p className="border-t pt-3 text-xs text-muted-foreground">
         {t("Docker.read")} · {label(reason)}
     </p></>
