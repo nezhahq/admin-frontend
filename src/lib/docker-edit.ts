@@ -60,7 +60,7 @@ function pack(key: Field, [a, b, c, d]: string[]) {
 
 // Edit the selected service in the source document, not the flattened output of compose config.
 export function readDraft(text: string, service?: string) {
-    const doc = service ? parseDocument(text, { logLevel: "silent" }) : undefined
+    const doc = service ? parseDocument(text, { intAsBigInt: true, logLevel: "silent" }) : undefined
     const node = doc?.getIn(["services", service])
     if (doc && (doc.errors.length || !isMap(node) || node.anchor || node.has("<<"))) return
     const svc = isMap(node) ? node : undefined
@@ -76,6 +76,10 @@ export function readDraft(text: string, service?: string) {
             if (k === "network_mode" && svc.has("networks")) locked.add(k)
             continue
         }
+        if ((isScalar(item) || isMap(item) || isSeq(item)) && item.tag && item.tag !== "!override") {
+            locked.add(k)
+            continue
+        }
         if (scalar) {
             const value = spec ? spec[k] : isScalar(item) && !item.anchor ? item.value : null
             if (typeof value === "string" && !/[\r\n]/.test(value)) values[k] = [[value]]
@@ -89,10 +93,10 @@ export function readDraft(text: string, service?: string) {
             for (const { key, value } of item.items) {
                 if (
                     !isScalar(key) ||
-                    key.anchor ||
+                    key.tag || key.anchor ||
                     key.value === "<<" ||
                     !isScalar(value) ||
-                    value.anchor ||
+                    value.tag || value.anchor ||
                     value.value == null ||
                     /[\r\n]/.test(String(value.value))
                 )
@@ -103,7 +107,7 @@ export function readDraft(text: string, service?: string) {
             const list = spec
                 ? (spec[k] ?? [])
                 : isSeq(item) && !item.anchor
-                  ? item.items.map((v) => (isScalar(v) && !v.anchor ? v.value : null))
+                  ? item.items.map((v) => (isScalar(v) && !v.tag && !v.anchor ? v.value : null))
                   : null
             if (!Array.isArray(list)) locked.add(k)
             else
@@ -143,6 +147,7 @@ export function readDraft(text: string, service?: string) {
                 else {
                     const updated = output.createNode(value)
                     if (isScalar(old) || isMap(old) || isSeq(old)) {
+                        updated.tag = old.tag
                         updated.comment = old.comment
                         updated.commentBefore = old.commentBefore
                     }

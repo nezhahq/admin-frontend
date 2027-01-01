@@ -50,7 +50,7 @@ const composeReasons = new Set([
 ])
 
 type Target = { host: NodeView; row: Container }
-type Receipt = { seq: number; node: number; target: string; action: string; code: string }
+type Receipt = { seq: number; user: number; node: number; target: string; action: string; code: string }
 export type RegisterConfirmation = (target: Target, action: string) => ((code: string) => void) | undefined
 
 // Confirmations outlive their dialogs. Never retain a token, form, or full row.
@@ -62,23 +62,23 @@ export function useControlReceipts(nodes: NodeView[] | null | undefined) {
     const [items, setItems] = useState<Receipt[]>([])
     useEffect(() => watchDockerViews(() => setItems([]), () => {}), [])
     const allowed = useCallback((node: number) =>
-        profile?.role === 0 && nodes?.some(n => n.id === node && n.manage === true && n.status === "ready"),
-        [nodes, profile?.role])
+        nodes?.some(n => n.id === node && n.manage === true && n.status === "ready"),
+        [nodes])
+    const user = profile?.role === 0 ? profile.id : undefined
     useEffect(() => {
-        if (document.hidden) return
         setItems(old => {
-            const next = old.filter(r => allowed(r.node))
+            const next = old.filter(r => r.user === user && (document.hidden || !nodes || allowed(r.node)))
             return next.length === old.length ? old : next
         })
-    }, [allowed])
+    }, [allowed, nodes, user])
     const register: RegisterConfirmation = ({ host, row }, action) => {
-        if (!allowed(host.id) || document.hidden || items.some(r => !r.code && r.node === host.id) ||
+        if (!user || !allowed(host.id) || document.hidden || items.some(r => !r.code && r.node === host.id) ||
             items.filter(r => !r.code).length >= 8) return
-        const receipt = { seq: ++seq.current, node: host.id, target: row.id.slice(0, 12), action, code: "" }
+        const receipt = { seq: ++seq.current, user, node: host.id, target: row.id.slice(0, 12), action, code: "" }
         setItems(old => [receipt, ...old.filter(r => !r.code)])
         return code => setItems(old => old.map(r => r === receipt ? { ...r, code } : r))
     }
-    const notices = !document.hidden && items.filter(r => allowed(r.node)).map(r =>
+    const notices = !document.hidden && items.filter(r => r.user === user && allowed(r.node)).map(r =>
         <div key={r.seq} role="status" className="flex items-center gap-2 rounded-md border p-2 text-sm">
             <span className="grow break-all">#{r.node} · {r.target} · {t("Docker.op." + r.action)} · {r.code ? t("Docker.op." + r.code) : t("Loading")}</span>
             {r.code && <Button size="sm" variant="ghost" onClick={() => setItems(old => old.filter(x => x.seq !== r.seq))}>{t("Close")}</Button>}
@@ -297,6 +297,8 @@ export function Controls({ host, row, children, register }: Target & { children:
                     <dd className="break-all">{reply.project} / {reply.service}</dd>
                     <dt className="text-muted-foreground">{label("replicas")}</dt>
                     <dd>{reply.affected?.length} → {reply.replicas}</dd>
+                    <dt className="text-muted-foreground">{label("affected")}</dt>
+                    <dd className="max-h-32 overflow-auto break-all">{reply.affected?.join(", ")}</dd>
                 </dl>}
                 {!preview && <fieldset disabled={busy} className="min-w-0">
                     <DockerEditor host={host.id} compose={compose} service={source.service} workDir={source.work_dir} text={source.yaml}

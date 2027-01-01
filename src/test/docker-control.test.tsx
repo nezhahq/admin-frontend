@@ -5,11 +5,18 @@ import { Controls } from "@/components/docker-control"
 import Containers from "@/routes/containers"
 import type { NodeView } from "@/hooks/useDockerFleet"
 
+const createFM = vi.hoisted(() => vi.fn())
+vi.mock("@/api/fm", () => ({ createFM }))
+vi.mock("@/components/fm", () => ({
+    FMComponent: ({ onPick }: { onPick: (path: string) => void }) =>
+        <button onClick={() => onPick("/srv/new")}>Choose</button>,
+}))
+
 const fetcher = vi.fn()
 const request = vi.fn(async (path, init) => new Response(JSON.stringify({
     success: true, data: await fetcher(init.method, path, JSON.parse(init.body), init.signal),
 })))
-const fleet = vi.hoisted(() => ({ nodes: [] as NodeView[], refresh: vi.fn() }))
+const fleet = vi.hoisted(() => ({ nodes: [] as NodeView[] | null, refresh: vi.fn() }))
 vi.mock("@/hooks/useDockerFleet", async importOriginal => ({
     ...await importOriginal<typeof import("@/hooks/useDockerFleet")>(),
     useDockerFleet: () => fleet,
@@ -86,7 +93,7 @@ test("unrelated updates preserve an authorized draft, while loss of editor acces
     fleet.nodes = [{ ...host, version: "b", containers: [target, { ...other, state: "exited" }] }]
     view.rerender(<Containers />)
     expect(screen.getByDisplayValue("private")).toBeTruthy()
-    fleet.nodes = [{ ...fleet.nodes[0], can_edit: false, disabled_reason: "transport" }]
+    fleet.nodes = [{ ...fleet.nodes![0], can_edit: false, disabled_reason: "transport" }]
     view.rerender(<Containers />)
     expect(screen.queryByDisplayValue("private")).toBeNull()
     expect(button("compose").hasAttribute("disabled")).toBe(true)
@@ -119,6 +126,7 @@ test("expired Compose confirmation returns to the draft and requires a fresh tok
     await click("checkYaml")
     expect(screen.getByText("shop / web")).toBeTruthy()
     expect(screen.getByText("2 → 1")).toBeTruthy()
+    expect(screen.getByText("web-1, web-2")).toBeTruthy()
     await act(async () => { await vi.advanceTimersByTimeAsync(25000) })
     expect(screen.getByDisplayValue("draft")).toBeTruthy()
     expect(screen.queryByText("Docker.op.applyYaml")).toBeNull()
@@ -393,4 +401,69 @@ test("Compose paths round-trip by component, even outside the project", () => {
         expect(mountPath("/a/b",full,true)).toBe(relative)
         expect(mountPath("/a/b",relative,false)).toBe(full)
     }
+})
+
+test("editing Compose preserves override semantics and sibling integer precision", () => {
+    const source = `services:
+  api:
+    image: demo
+    ports: !override ["8080:80"]
+    environment:
+      SERIAL: 9007199254740995
+  worker:
+    image: worker
+    environment:
+      SERIAL: 9007199254740995
+      QUOTED: "9007199254740995"
+`
+    const draft = readDraft(source, "api")!
+    const saved = draft.write({ ...draft.values, image: [["demo:v2"]], ports: [["", "8081", "80", "tcp"]] })
+    expect(saved).toMatch(/ports: !override/)
+    expect(saved).toContain("8081:80")
+    expect(saved).not.toContain("8080:80")
+    expect(saved.match(/SERIAL: 9007199254740995/g)).toHaveLength(2)
+    expect(saved).toContain('QUOTED: "9007199254740995"')
+})
+
+test.each([0, 1])("a delayed picker follows the selected mount or cancels after deleting row %i", async removed => {
+    let finish!: (session: { session_id: string }) => void
+    createFM.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const yaml = "services:\n  web:\n    volumes: [/a:/data, /b:/conf, /c:/logs]\n"
+    fetcher.mockResolvedValueOnce({ ...source, yaml, service: "web", work_dir: "/srv" })
+    render(<Controls host={host} row={{ ...row, compose: true }}>info</Controls>)
+    await click("compose")
+    fireEvent.click(screen.getAllByLabelText("Docker.op.browse")[1])
+    fireEvent.click(screen.getAllByLabelText("Docker.op.removeDocker.op.mounts")[removed])
+    await act(async () => finish({ session_id: "test" }))
+    if (removed === 0) fireEvent.click(screen.getByText("Choose"))
+    else expect(screen.queryByText("Choose")).toBeNull()
+    await click("yaml")
+    const saved = (screen.getByLabelText("Compose YAML") as HTMLTextAreaElement).value
+    expect(saved).toContain("/c:/logs")
+    if (removed === 0) expect(saved).toContain("/srv/new:/conf")
+    else expect(saved).not.toContain("/conf")
+})
+
+test.each(["failed", "removed", "account"])("a Compose receipt follows authorization after %s refresh", async mode => {
+    const current = { ...host, containers: [{ ...row, compose: true }] }
+    fleet.nodes = [current]
+    const view = render(<Containers />)
+    fireEvent.click(screen.getByText("web"))
+    let deliver!: (value: unknown) => void
+    fetcher.mockResolvedValueOnce(source).mockResolvedValueOnce({
+        ...preview, compose: true, project: "shop", service: "web", affected: ["web"], replicas: 1,
+    }).mockImplementationOnce(() => new Promise(resolve => { deliver = resolve }))
+    await click("compose")
+    fireEvent.change(screen.getByLabelText("Compose YAML"), { target: { value: "draft" } })
+    await click("checkYaml")
+    fireEvent.click(button("applyYaml"))
+    fleet.nodes = mode === "removed" ? [] : null
+    if (mode === "account") auth.profile = { id: 2, role: 0 }
+    view.rerender(<Containers />)
+    await act(async () => deliver({ code: "uncertain" }))
+    expect(screen.queryByText(/Docker\.op\.uncertain/)).toBeNull()
+    fleet.nodes = [current]
+    auth.profile = { id: 1, role: 0 }
+    view.rerender(<Containers />)
+    expect(!!screen.queryByText(/Docker\.op\.uncertain/)).toBe(mode === "failed")
 })

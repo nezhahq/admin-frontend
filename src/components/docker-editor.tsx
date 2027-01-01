@@ -49,7 +49,7 @@ export function DockerEditor({ host, service, workDir, compose, text, change }: 
         compose && !service ? undefined : visual(text, service),
     )
     const [reveal, show] = useState(false)
-    const [picker, pick] = useState<{ url: string; index: number }>()
+    const [picker, pick] = useState<{ url: string; row: string[] }>()
     const [loading, wait] = useState(false)
     const values = form?.values
     const labels = {
@@ -91,19 +91,20 @@ export function DockerEditor({ host, service, workDir, compose, text, change }: 
         rows[i][j] = v
         update(key, rows)
     }
-    const browse = async (index: number) => {
+    const browse = async (row: string[]) => {
         wait(true)
         try {
             const { session_id } = await createFM(String(host))
             if (!session_id) throw new Error()
-            pick({ url: "/api/v1/ws/file/" + session_id, index })
+            pick({ url: "/api/v1/ws/file/" + session_id, row })
         } catch {
             toast.error(l("browseFailed"))
         } finally {
             wait(false)
         }
     }
-    if (picker && values)
+    const index = picker && values ? values.volumes.indexOf(picker.row) : -1
+    if (picker && values && index >= 0)
         return (
             <Dialog open onOpenChange={open=>{if(!open)pick(undefined)}}>
                 <DialogContent className="max-h-[90dvh] max-w-[620px] grid-cols-[minmax(0,1fr)] overflow-y-auto">
@@ -113,9 +114,9 @@ export function DockerEditor({ host, service, workDir, compose, text, change }: 
                     wsUrl={picker.url}
                     className="space-y-3"
                     onPick={(path) => {
-                        const relative = pathType(values.volumes[picker.index]) !== "absolute"
+                        const relative = pathType(values.volumes[index]) !== "absolute"
                         const source = baseDir && relative ? mountPath(baseDir, path, true) : path
-                        set("volumes", picker.index, 0, compose ? source.replace(/\$/g, () => "$$") : source)
+                        set("volumes", index, 0, compose ? source.replace(/\$/g, () => "$$") : source)
                         pick(undefined)
                     }}
                 />
@@ -243,7 +244,7 @@ export function DockerEditor({ host, service, workDir, compose, text, change }: 
                                             variant="ghost"
                                             size="sm"
                                             aria-label={l("add") + labels[k]}
-                                            onClick={() => update(k, [...values[k], lists[k]])}
+                                            onClick={() => update(k, [...values[k], [...lists[k]]])}
                                         >
                                             <Plus />
                                             {l("add")}
@@ -339,7 +340,7 @@ export function DockerEditor({ host, service, workDir, compose, text, change }: 
                                                             disabled={loading}
                                                             aria-label={l("browse")}
                                                             title={l("browse")}
-                                                            onClick={() => browse(i)}
+                                                            onClick={() => browse(row)}
                                                         >
                                                             <FolderOpen />
                                                         </Button>

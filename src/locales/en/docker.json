@@ -51,6 +51,7 @@
             "editYaml": "Edit one file at a time (64 KiB each). Hiding the page or closing the dialog discards the draft.",
             "checkYaml": "Validate and preview",
             "projectService": "Project / Service",
+            "affected": "Current containers in scope",
             "replicas": "Current → target replicas",
             "impact": "Apply the merged configuration to this service now. Changes to other services are saved to disk only. Stopped replicas may start. Recreation discards writable-layer data. No build or image pull.",
             "applyYaml": "Save and apply",
