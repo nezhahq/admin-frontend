@@ -59,6 +59,7 @@ import { DataTable } from "./xui/virtulized-data-table"
 
 interface FMProps {
     wsUrl: string
+    onPick?: (path: string) => void
 }
 
 type VirtualizedTableRowProps = HTMLAttributes<HTMLTableRowElement> & {
@@ -85,6 +86,7 @@ const arraysEqual = (a: Uint8Array, b: Uint8Array) => {
 
 export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
     wsUrl,
+    onPick,
     ...props
 }) => {
     const { t } = useTranslation()
@@ -118,6 +120,12 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
             header: () => <span>{t("Actions")}</span>,
             id: "download",
             cell: ({ row }) => {
+                if (onPick) return (
+                    <Button size="sm" variant="outline" onClick={(e) => {
+                        e.stopPropagation()
+                        onPick(formatPath(currentPath + "/" + row.original.name))
+                    }}>{t("Confirm")}</Button>
+                )
                 return row.original.type == 0 ? (
                     <IconButton
                         variant="ghost"
@@ -162,7 +170,9 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
             )
         }
 
-    const [fmEntires, setFMEntries] = useState<FMEntry[]>([])
+    const picking = !!onPick
+    const pendingPath = useRef<string | null>(null)
+    const [listing, setListing] = useState<{ path: string; entries: FMEntry[] }>()
 
     // firstChunk 为 true 表示下一帧是协议帧（目录列表、下载头、上传完成），
     // 为 false 表示下一帧是当前下载的文件分片。
@@ -264,11 +274,17 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
-    const [currentPath, setPath] = useState("")
+    const [currentPath, setPath] = useState(onPick ? "/" : "")
     const currentPathRef = useRef(currentPath)
     currentPathRef.current = currentPath
 
+    const confirmed = listing?.path === currentPath
     const listFile = useCallback(() => {
+        if (picking) {
+            pendingPath.current = currentPathRef.current
+            listingPagesInProgress.current = []
+            setListing(undefined)
+        }
         const prefix = new Int8Array([FMOpcode.List])
         const pathMsg = new TextEncoder().encode(currentPathRef.current)
 
@@ -277,7 +293,7 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
         msg.set(pathMsg, prefix.length)
 
         wsRef.current?.send(msg)
-    }, [])
+    }, [picking])
 
     // The WebSocket initialization must not depend on listFile or currentPath,
     // otherwise navigating directories triggers a disconnect and reconnect.
@@ -288,6 +304,13 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
         wsRef.current = ws
         ws.binaryType = "arraybuffer"
         let connectionClosed = false
+        const clearPicker = () => {
+            if (!picking || wsRef.current !== ws) return
+            pendingPath.current = null
+            setListing(undefined)
+        }
+        const accepts = (path: string) => !picking ||
+            (!connectionClosed && path === pendingPath.current && path === currentPathRef.current)
         ws.onopen = () => {
             if (window.localStorage.getItem(legacyProtocolOverrideKey) === "1") {
                 framedProtocol.current = false
@@ -298,6 +321,7 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
             listFile()
         }
         ws.onclose = (e) => {
+            clearPicker()
             console.log("WebSocket connection closed:", e)
             // 连接断开后不会再有完成帧或剩余分片，进行中的传输必须在这里收尾。
             uploadAborted.current = true
@@ -310,6 +334,7 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
             setuOpen(false)
         }
         ws.onerror = (e) => {
+            clearPicker()
             console.error(e)
             toast("Websocket" + " " + tRef.current("Error"), {
                 description: tRef.current("Results.UnExpectedError"),
@@ -322,10 +347,12 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
             }
             if (arraysEqual(identifier, FMIdentifier.listingPage)) {
                 const page = fm.parseFMListPage(data)
+                if (!accepts(page.path)) return
                 listingPagesInProgress.current.push(...page.entries)
                 if (page.isLastPage) {
                     setPath(page.path)
-                    setFMEntries(listingPagesInProgress.current)
+                    pendingPath.current = null
+                    setListing({ path: page.path, entries: listingPagesInProgress.current })
                     listingPagesInProgress.current = []
                 }
                 return
@@ -427,8 +454,10 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
                         firstChunk.current = false
                     } else if (arraysEqual(identifier, FMIdentifier.fileName)) {
                         const { path, fmList } = await fm.parseFMList(e.data)
+                        if (!accepts(path)) return
                         setPath(path)
-                        setFMEntries(fmList)
+                        pendingPath.current = null
+                        setListing({ path, entries: fmList })
                     } else if (arraysEqual(identifier, FMIdentifier.complete)) {
                         // Upload completed
                         setuOpen(false)
@@ -454,6 +483,7 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
                     if (downloadRemainingBytes.current <= 0) firstChunk.current = true
                 }
             } catch (error) {
+                clearPicker()
                 console.error("Error processing received data:", error)
                 toast("FM" + " " + tRef.current("Error"), {
                     description: tRef.current("Results.UnExpectedError"),
@@ -484,7 +514,7 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
                 wsRef.current = null
             }
         }
-    }, [listFile, wsUrl])
+    }, [listFile, picking, wsUrl])
 
     useEffect(() => {
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -604,7 +634,7 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
                     </AlertDialogContent>
                 </AlertDialog>
                 <h1 className="text-base">{t("FileManager")}</h1>
-                <div className="ml-auto">
+                {onPick ? <Button className="ml-auto" variant="outline" size="sm" disabled={!currentPath || !confirmed} onClick={() => onPick(formatPath(currentPath))}>{t("Docker.op.useFolder")}</Button> : <div className="ml-auto">
                     <input
                         ref={fileInputRef}
                         type="file"
@@ -624,7 +654,7 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
                             if (fileInputRef.current) fileInputRef.current.click()
                         }}
                     />
-                </div>
+                </div>}
             </div>
             <Filepath path={currentPath} setPath={setPath} />
             <AlertDialog open={dOpen}>
@@ -643,7 +673,7 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
                     </AlertDialogHeader>
                 </AlertDialogContent>
             </AlertDialog>
-            <DataTable columns={columns} data={fmEntires} rowComponent={tableRowComponent} />
+            <DataTable columns={columns} data={picking && !confirmed ? [] : listing?.entries ?? []} rowComponent={tableRowComponent} />
         </div>
     )
 }

@@ -1,3 +1,4 @@
+import { useDockerEnabled } from "@/components/docker-entry"
 import { ModeToggle } from "@/components/mode-toggle"
 import {
     Drawer,
@@ -60,6 +61,7 @@ export default function Header() {
     // The settings page itself keeps administrator-only configuration protected.
 
     const location = useLocation()
+    const containers = useDockerEnabled() ? { href: "/dashboard/containers", label: t("Docker.fleet") } : null
     const isDesktop = useMediaQuery("(min-width: 890px)")
 
     const [open, setOpen] = useState(false)
@@ -198,6 +200,13 @@ export default function Header() {
                                     <Link to="/dashboard">{t("Server")}</Link>
                                 </NzNavigationMenuLink>
                             </NavigationMenuItem>
+                            {containers && (
+                                <NavigationMenuItem>
+                                    <NzNavigationMenuLink asChild active={location.pathname === containers.href}>
+                                        <Link to={containers.href}>{containers.label}</Link>
+                                    </NzNavigationMenuLink>
+                                </NavigationMenuItem>
+                            )}
                             <NavigationMenuItem>
                                 <NzNavigationMenuLink
                                     asChild
@@ -288,7 +297,7 @@ export default function Header() {
                                 </DrawerDescription>
                             </DrawerHeader>
                             <div className="grid gap-1 px-4">
-                                {pages.slice(0).map((item, index) => (
+                                {(containers ? [pages[0], containers, ...pages.slice(1)] : pages).map((item, index) => (
                                     <Link
                                         key={index}
                                         to={item.href ? item.href : "#"}

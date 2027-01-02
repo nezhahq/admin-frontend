@@ -1,7 +1,9 @@
-import { deleteAlertRules } from "@/api/alert-rule"
+import { alertList, deleteSelection } from "@/lib/docker-rules"
+import { DockerRuleScope } from "@/components/docker-route"
 import { swrFetcher } from "@/api/api"
 import { ActionButtonGroup } from "@/components/action-button-group"
 import { AlertRuleCard } from "@/components/alert-rule"
+import { DockerAlert } from "@/components/docker-alert"
 import { CopyButton } from "@/components/copy-button"
 import { HeaderButtonGroup } from "@/components/header-button-group"
 import { NotificationTab } from "@/components/notification-tab"
@@ -23,21 +25,29 @@ import { toast } from "sonner"
 import useSWR from "swr"
 
 export default function AlertRulePage() {
+    return <DockerRuleScope list={RuleList} />
+}
+
+function RuleList({ docker }: { docker: boolean }) {
     const { t } = useTranslation()
 
     const { data, mutate, error, isLoading } = useSWR<ModelAlertRule[]>(
-        "/api/v1/alert-rule",
-        swrFetcher,
+        docker ? alertList : "/api/v1/alert-rule",
+        // A successful empty list omits data in the dashboard's JSON envelope.
+        async (path: string) => (await swrFetcher<ModelAlertRule[]>(path)) ?? [],
     )
 
     useEffect(() => {
-        if (error)
+        if (error) {
+            table.resetRowSelection()
             toast(t("Error"), {
                 description: t("Results.ErrorFetchingResource", { error: error.message }),
             })
+        }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [error])
 
+    const authorized = docker && !!data && !error
     // 列定义必须保持引用稳定：每次渲染都新建的话，单元格渲染函数在 React 眼里是
     // 新组件，整行会被卸载重挂，列表一刷新就把正在填写的编辑弹窗关掉、输入清空。
     const columns: ColumnDef<typeof selectableTableFeatures, ModelAlertRule>[] = useMemo(
@@ -116,14 +126,15 @@ export default function AlertRulePage() {
                     const s = row.original
                     return (
                         <ActionButtonGroup
+                            key={s.updated_at}
                             className="flex gap-2"
                             delete={{
-                                fn: deleteAlertRules,
+                                fn: deleteSelection([s]),
                                 id: s.id,
                                 mutate: mutate,
                             }}
                         >
-                            <AlertRuleCard mutate={mutate} data={s} />
+                            {s.rules?.[0]?.type === "docker" ? <DockerAlert mutate={mutate} data={s} /> : <AlertRuleCard mutate={mutate} data={s} />}
                         </ActionButtonGroup>
                     )
                 },
@@ -133,8 +144,9 @@ export default function AlertRulePage() {
     )
 
     const dataCache = useMemo(() => {
-        return data ?? []
-    }, [data])
+        // A downgraded backend may emit a rule type without its condition.
+        return (data ?? []).filter(row => !row.rules?.some(r => r.type === "docker" && (!authorized || !("docker" in r && r.docker))))
+    }, [data, authorized])
 
     const table = useTable({
         features: selectableTableFeatures,
@@ -145,21 +157,23 @@ export default function AlertRulePage() {
         getRowId: (row) => String(row.id),
     })
 
-    const selectedRows = table.getSelectedRowModel().rows
+    const selection = table.getSelectedRowModel().rows.map(r => r.original)
 
     return (
         <div className="px-3">
             <div className="flex mt-6 mb-4">
                 <NotificationTab className="flex-1 mr-4 sm:max-w-[40%]" />
                 <HeaderButtonGroup
+                    key={selection.map(r => r.id + ":" + r.updated_at).join(",")}
                     className="flex ml-auto self-end sm:self-auto gap-2 flex-wrap shrink-0"
                     delete={{
-                        fn: deleteAlertRules,
-                        id: selectedRows.map((r) => r.original.id),
+                        fn: deleteSelection(selection),
+                        id: selection.map(r => r.id),
                         mutate: mutate,
                         clearSelection: () => table.resetRowSelection(),
                     }}
                 >
+                    {authorized && <DockerAlert mutate={mutate} />}
                     <AlertRuleCard mutate={mutate} />
                 </HeaderButtonGroup>
             </div>

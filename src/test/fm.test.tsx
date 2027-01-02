@@ -81,7 +81,7 @@ vi.mock("../components/xui/icon-button", () => ({
     },
 }))
 vi.mock("../components/xui/virtulized-data-table", () => ({
-    DataTable: () => <div data-testid="data-table" />,
+    DataTable: ({ data }: { data: { name: string }[] }) => <div data-testid="data-table">{data.map(e => e.name).join(",")}</div>,
 }))
 vi.mock("lucide-react", () => ({
     File: () => <div data-testid="file-icon" />,
@@ -725,4 +725,42 @@ test("a framed download of the announced size ends without an error", async () =
     expect(toast).not.toHaveBeenCalled()
     expect(postToWorker).not.toHaveBeenCalledWith(expect.objectContaining({ operation: 4 }))
     unmount()
+})
+
+test("a mount picker only offers the current completed directory", async () => {
+    const pick = vi.fn()
+    const view = render(<FMComponent wsUrl="/ws/file/test" onPick={pick} />)
+    const socket = webSockets[0]
+    const folder = view.getByText("Docker.op.useFolder")
+    const rows = view.getByTestId("data-table")
+    const navigate = (value: string) => {
+        fireEvent.change(view.getByPlaceholderText("Path"), { target: { value } })
+        fireEvent.click(view.getByText("Confirm"))
+    }
+    const list = (path: string, name: string) => act(async () => {
+        receive(socket, encodeListingPage(path, [[name, true]], true))
+    })
+    await act(async () => {
+        socket.open()
+        receive(socket, new Uint8Array([...framedIdentifier.hello, 2]).buffer)
+    })
+    await list("/", "srv")
+    navigate("/srv")
+    await list("/srv", "conf")
+    expect(rows.textContent).toBe("conf")
+    navigate("/srv/data")
+    expect(rows.textContent).toBe("")
+    fireEvent.click(folder)
+    await list("/srv", "late")
+    expect(rows.textContent).toBe("")
+    await act(async () => receive(socket, new Uint8Array([0x4e, 0x45, 0x52, 0x52]).buffer))
+    fireEvent.click(folder)
+    expect(pick).not.toHaveBeenCalled()
+    navigate("/srv/log")
+    await list("/srv/log", "today")
+    await list("/srv/data", "late")
+    expect(rows.textContent).toBe("today")
+    fireEvent.click(folder)
+    expect(pick).toHaveBeenCalledWith("/srv/log")
+    view.unmount()
 })
